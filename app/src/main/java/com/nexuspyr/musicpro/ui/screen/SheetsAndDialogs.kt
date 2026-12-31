@@ -40,20 +40,14 @@ import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.ThumbUpOffAlt
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -91,92 +85,138 @@ import com.nexuspyr.musicpro.util.FormatUtils
 import ui.feice.mochi.basic.MochiSlider
 import ui.feice.mochi.basic.MochiSwitch
 import ui.feice.mochi.effect.elastic.mochiPressDeform
+import ui.feice.mochi.effect.overscroll.MochiScrollDefaults
 import ui.feice.mochi.theme.MochiGlassDefaults
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun QueueBottomSheet(
+fun QueueOverlaySheet(
     queue: List<QueueEntry>,
     currentIndex: Int,
     onSelectIndex: (Int) -> Unit,
     onRemoveIndex: (Int) -> Unit,
     onDismiss: () -> Unit,
+    cardModifier: Modifier = Modifier,
 ) {
     val palette = LocalGlassPalette.current
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        containerColor = palette.sheetSurface,
+    val scrimInteraction = remember { MutableInteractionSource() }
+    val cardInteraction = remember { MutableInteractionSource() }
+    val fling = MochiScrollDefaults.flingBehavior()
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = if (palette.isDark) 0.44f else 0.24f))
+            .clickable(interactionSource = scrimInteraction, indication = null, onClick = onDismiss),
+        contentAlignment = Alignment.BottomCenter,
     ) {
-        Column(
-            modifier = Modifier
+        GlassSurface(
+            modifier = cardModifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp),
+                .padding(horizontal = 10.dp)
+                .navigationBarsPadding()
+                .padding(bottom = 10.dp)
+                .clickable(interactionSource = cardInteraction, indication = null, onClick = {}),
+            cornerRadius = 28.dp,
+            material = MochiGlassDefaults.Thick,
         ) {
-            Text(
-                text = "当前播放队列（${queue.size} 首）",
-                color = palette.textPrimary,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.Bold,
-            )
-            Spacer(modifier = Modifier.height(12.dp))
-            if (queue.isEmpty()) {
-                Text(
-                    text = "播放队列为空，点击曲库任意歌曲即可开始播放。",
-                    color = palette.textSecondary,
-                    fontSize = 14.sp,
-                    modifier = Modifier.padding(vertical = 24.dp),
-                )
-            } else {
-                LazyColumn(
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 14.dp)
+                    .padding(bottom = 6.dp),
+            ) {
+                Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 380.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                        .align(Alignment.CenterHorizontally)
+                        .width(40.dp)
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(palette.textSecondary.copy(alpha = 0.35f)),
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    itemsIndexed(queue, key = { index, item -> "${item.mediaId}_$index" }) { index, item ->
-                        val isCurrent = index == currentIndex
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    onSelectIndex(index)
-                                    onDismiss()
-                                }
-                                .padding(vertical = 8.dp, horizontal = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.MusicNote,
-                                contentDescription = null,
-                                tint = if (isCurrent) palette.accent else palette.textSecondary,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = item.title,
-                                    color = if (isCurrent) palette.accent else palette.textPrimary,
-                                    fontSize = 14.sp,
-                                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    text = item.artist,
-                                    color = palette.textSecondary,
-                                    fontSize = 12.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            IconButton(onClick = { onRemoveIndex(index) }) {
+                    Text(
+                        text = "当前播放队列（${queue.size} 首）",
+                        color = palette.textPrimary,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
+                        Icon(Icons.Rounded.Close, contentDescription = "关闭", tint = palette.textSecondary)
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                HorizontalDivider(color = palette.borderBottom)
+                Spacer(modifier = Modifier.height(6.dp))
+                if (queue.isEmpty()) {
+                    Text(
+                        text = "播放队列为空，点击曲库任意歌曲即可开始播放。",
+                        color = palette.textSecondary,
+                        fontSize = 14.sp,
+                        modifier = Modifier.padding(vertical = 24.dp),
+                    )
+                } else {
+                    LazyColumn(
+                        flingBehavior = fling,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 380.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        itemsIndexed(queue, key = { index, item -> "${item.mediaId}_$index" }) { index, item ->
+                            val isCurrent = index == currentIndex
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .mochiPressDeform(scale = 0.98f, follow = 2.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(if (isCurrent) palette.accentSoft.copy(alpha = 0.45f) else Color.Transparent)
+                                    .clickable {
+                                        onSelectIndex(index)
+                                        onDismiss()
+                                    }
+                                    .padding(vertical = 8.dp, horizontal = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = "从队列移除",
-                                    tint = palette.textSecondary,
+                                    imageVector = Icons.Rounded.MusicNote,
+                                    contentDescription = null,
+                                    tint = if (isCurrent) palette.accent else palette.textSecondary,
                                     modifier = Modifier.size(18.dp),
                                 )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = item.title,
+                                        color = if (isCurrent) palette.accent else palette.textPrimary,
+                                        fontSize = 14.sp,
+                                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = item.artist,
+                                        color = palette.textSecondary,
+                                        fontSize = 12.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { onRemoveIndex(index) },
+                                    modifier = Modifier.size(34.dp).mochiPressDeform(scale = 0.88f),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = "从队列移除",
+                                        tint = palette.textSecondary,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
                             }
                         }
                     }
@@ -445,128 +485,39 @@ private fun SettingSwitchRow(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun SongOptionsBottomSheet(
-    song: Song,
-    onToggleFavorite: () -> Unit,
-    onAddToQueue: () -> Unit,
-    onShowDetails: () -> Unit,
-    onEnterMultiSelect: () -> Unit,
-    onRemove: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val palette = LocalGlassPalette.current
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        containerColor = palette.sheetSurface,
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 26.dp),
-        ) {
-            Text(
-                text = song.title,
-                color = palette.textPrimary,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = song.artist,
-                color = palette.textSecondary,
-                fontSize = 12.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(modifier = Modifier.height(12.dp))
-            HorizontalDivider(color = palette.borderBottom)
-
-            SheetActionItem(
-                icon = if (song.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                label = if (song.isFavorite) "取消收藏" else "加入收藏",
-                tint = if (song.isFavorite) palette.danger else palette.textPrimary,
-                onClick = {
-                    onToggleFavorite()
-                    onDismiss()
-                },
-            )
-            SheetActionItem(
-                icon = Icons.AutoMirrored.Rounded.PlaylistAdd,
-                label = "添加到当前播放队列",
-                tint = palette.textPrimary,
-                onClick = {
-                    onAddToQueue()
-                    onDismiss()
-                },
-            )
-            SheetActionItem(
-                icon = Icons.Rounded.Info,
-                label = "查看文件详情与路径",
-                tint = palette.textPrimary,
-                onClick = {
-                    onDismiss()
-                    onShowDetails()
-                },
-            )
-            SheetActionItem(
-                icon = Icons.Rounded.Checklist,
-                label = "进入多选管理",
-                tint = palette.textPrimary,
-                onClick = {
-                    onDismiss()
-                    onEnterMultiSelect()
-                },
-            )
-            SheetActionItem(
-                icon = Icons.Rounded.DeleteOutline,
-                label = "从曲库移除",
-                tint = palette.danger,
-                onClick = {
-                    onRemove()
-                    onDismiss()
-                },
-            )
-        }
-    }
-}
-
-@Composable
-private fun SheetActionItem(
-    icon: ImageVector,
-    label: String,
-    tint: Color,
-    onClick: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(vertical = 13.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(21.dp))
-        Spacer(modifier = Modifier.width(14.dp))
-        Text(label, color = tint, fontSize = 15.sp)
-    }
-}
-
 @Composable
 fun ScanOptionsDialog(
     onFullScan: () -> Unit,
     onPickFolder: () -> Unit,
     onDismiss: () -> Unit,
+    cardModifier: Modifier = Modifier,
 ) {
     val palette = LocalGlassPalette.current
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = palette.sheetSurface,
-        title = { Text("同步本地音乐", color = palette.textPrimary, fontWeight = FontWeight.Bold) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    val scrimInteraction = remember { MutableInteractionSource() }
+    val cardInteraction = remember { MutableInteractionSource() }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = if (palette.isDark) 0.44f else 0.24f))
+            .clickable(interactionSource = scrimInteraction, indication = null, onClick = onDismiss),
+        contentAlignment = Alignment.Center,
+    ) {
+        GlassSurface(
+            modifier = cardModifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp)
+                .clickable(interactionSource = cardInteraction, indication = null, onClick = {}),
+            cornerRadius = 26.dp,
+            material = MochiGlassDefaults.Thick,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text("同步本地音乐", color = palette.textPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 Text(
                     text = "采用 Room 增量同步策略：保留现有收藏与播放统计，仅更新新增或变动曲目。",
                     color = palette.textSecondary,
@@ -577,7 +528,7 @@ fun ScanOptionsDialog(
                         onDismiss()
                         onFullScan()
                     },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().mochiPressDeform(),
                     colors = ButtonDefaults.buttonColors(containerColor = palette.accent),
                 ) {
                     Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -589,19 +540,19 @@ fun ScanOptionsDialog(
                         onDismiss()
                         onPickFolder()
                     },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().mochiPressDeform(),
                 ) {
                     Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(8.dp))
                     Text("选择指定文件夹导入 (SAF)")
                 }
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.align(Alignment.End),
+                ) { Text("取消") }
             }
-        },
-        confirmButton = {},
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("取消") }
-        },
-    )
+        }
+    }
 }
 
 @Composable
@@ -609,15 +560,36 @@ fun SongDetailsDialog(
     song: Song,
     onCopyPath: (String) -> Unit,
     onDismiss: () -> Unit,
+    cardModifier: Modifier = Modifier,
 ) {
     val palette = LocalGlassPalette.current
     val pathDisplay = song.filePath.ifBlank { song.uri.toString() }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = palette.sheetSurface,
-        title = { Text("歌曲详情", color = palette.textPrimary, fontWeight = FontWeight.Bold) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    val scrimInteraction = remember { MutableInteractionSource() }
+    val cardInteraction = remember { MutableInteractionSource() }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = if (palette.isDark) 0.44f else 0.24f))
+            .clickable(interactionSource = scrimInteraction, indication = null, onClick = onDismiss),
+        contentAlignment = Alignment.Center,
+    ) {
+        GlassSurface(
+            modifier = cardModifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp)
+                .clickable(interactionSource = cardInteraction, indication = null, onClick = {}),
+            cornerRadius = 26.dp,
+            material = MochiGlassDefaults.Thick,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text("歌曲详情", color = palette.textPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                HorizontalDivider(color = palette.borderBottom)
                 DetailRow("歌名", song.title)
                 DetailRow("歌手", song.artist)
                 DetailRow("专辑", song.album)
@@ -625,19 +597,21 @@ fun SongDetailsDialog(
                 DetailRow("大小", FormatUtils.formatFileSize(song.fileSizeBytes))
                 DetailRow("播放次数", "${song.playCount} 次")
                 DetailRow("路径", pathDisplay)
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                    horizontalArrangement = Arrangement.End,
+                ) {
+                    TextButton(onClick = onDismiss) { Text("关闭") }
+                    Spacer(modifier = Modifier.width(6.dp))
+                    TextButton(onClick = { onCopyPath(pathDisplay) }) {
+                        Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("复制路径")
+                    }
+                }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = { onCopyPath(pathDisplay) }) {
-                Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.width(4.dp))
-                Text("复制路径")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("关闭") }
-        },
-    )
+        }
+    }
 }
 
 @Composable
@@ -801,21 +775,26 @@ fun CommentsOverlaySheet(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = if (palette.isDark) 0.52f else 0.32f))
+            .background(Color.Black.copy(alpha = if (palette.isDark) 0.48f else 0.28f))
             .clickable(interactionSource = scrimInteraction, indication = null, onClick = onDismiss),
         contentAlignment = Alignment.BottomCenter,
     ) {
-        Column(
+        GlassSurface(
             modifier = cardModifier
                 .fillMaxWidth()
                 .heightIn(min = 340.dp, max = 600.dp)
-                .clip(sheetShape)
-                .background(palette.sheetSurface)
-                .border(1.dp, palette.borderTop, sheetShape)
-                .clickable(interactionSource = cardInteraction, indication = null, onClick = {})
+                .padding(horizontal = 10.dp)
                 .navigationBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 14.dp),
+                .padding(bottom = 10.dp)
+                .clickable(interactionSource = cardInteraction, indication = null, onClick = {}),
+            cornerRadius = 28.dp,
+            material = MochiGlassDefaults.Thick,
         ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 14.dp),
+            ) {
             Box(
                 modifier = Modifier
                     .align(Alignment.CenterHorizontally)
@@ -944,6 +923,7 @@ fun CommentsOverlaySheet(
                         }
                     }
                 }
+            }
             }
         }
     }
@@ -1377,26 +1357,50 @@ fun ConfirmBatchDeleteDialog(
     count: Int,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
+    cardModifier: Modifier = Modifier,
 ) {
     val palette = LocalGlassPalette.current
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = palette.sheetSurface,
-        title = { Text("批量移出曲库", color = palette.textPrimary, fontWeight = FontWeight.Bold) },
-        text = {
-            Text(
-                text = "确定将选中的 $count 首歌曲从本地曲库移除吗？（不会删除手机存储中的原始音频文件）",
-                color = palette.textSecondary,
-                fontSize = 14.sp,
-            )
-        },
-        confirmButton = {
-            TextButton(onClick = onConfirm) {
-                Text("移除", color = palette.danger, fontWeight = FontWeight.Bold)
+    val scrimInteraction = remember { MutableInteractionSource() }
+    val cardInteraction = remember { MutableInteractionSource() }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = if (palette.isDark) 0.44f else 0.24f))
+            .clickable(interactionSource = scrimInteraction, indication = null, onClick = onDismiss),
+        contentAlignment = Alignment.Center,
+    ) {
+        GlassSurface(
+            modifier = cardModifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp)
+                .clickable(interactionSource = cardInteraction, indication = null, onClick = {}),
+            cornerRadius = 26.dp,
+            material = MochiGlassDefaults.Thick,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text("批量移出曲库", color = palette.textPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    text = "确定将选中的 $count 首歌曲从本地曲库移除吗？（不会删除手机存储中的原始音频文件）",
+                    color = palette.textSecondary,
+                    fontSize = 14.sp,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.End,
+                ) {
+                    TextButton(onClick = onDismiss) { Text("取消") }
+                    Spacer(modifier = Modifier.width(6.dp))
+                    TextButton(onClick = onConfirm) {
+                        Text("移除", color = palette.danger, fontWeight = FontWeight.Bold)
+                    }
+                }
             }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("取消") }
-        },
-    )
+        }
+    }
 }

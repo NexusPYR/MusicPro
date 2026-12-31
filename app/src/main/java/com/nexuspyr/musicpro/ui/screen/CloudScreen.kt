@@ -1,16 +1,10 @@
 package com.nexuspyr.musicpro.ui.screen
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -46,27 +41,39 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp as lerpDp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.util.lerp
 import com.nexuspyr.musicpro.cloud.CloudSearchTab
 import com.nexuspyr.musicpro.cloud.HotSearchWord
 import com.nexuspyr.musicpro.cloud.NeteaseAudioQuality
@@ -78,12 +85,12 @@ import com.nexuspyr.musicpro.ui.theme.LocalGlassPalette
 import com.nexuspyr.musicpro.ui.viewmodel.CloudUiState
 import com.nexuspyr.musicpro.util.FormatUtils
 import kotlinx.collections.immutable.persistentListOf
-import ui.feice.mochi.anim.MochiMotionTokens
 import ui.feice.mochi.anim.MochiSprings
 import ui.feice.mochi.basic.MochiSegmentedControl
 import ui.feice.mochi.effect.elastic.mochiPressDeform
 import ui.feice.mochi.effect.overscroll.MochiScrollDefaults
 import ui.feice.mochi.shape.MochiRoundedRectangle
+import kotlin.math.roundToInt
 
 @Composable
 fun CloudMusicContent(
@@ -110,303 +117,449 @@ fun CloudMusicContent(
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalGlassPalette.current
-    val collectionTitle = cloudState.selectedCollectionTitle
+    val density = LocalDensity.current
     val fling = MochiScrollDefaults.flingBehavior()
-    val inDetail = collectionTitle != null
+    val inDetail = cloudState.selectedCollectionTitle != null
 
-    AnimatedContent(
-        targetState = inDetail,
-        transitionSpec = {
-            val slideSpec = MochiSprings.smooth<androidx.compose.ui.unit.IntOffset>(400)
-            val scaleSpec = MochiSprings.smooth<Float>(400)
-            if (targetState) {
-                // Push into playlist/daily detail (iOS-style slide from right + background parallax shrink)
-                (slideInHorizontally(slideSpec) { it } + fadeIn(MochiMotionTokens.Fade)) togetherWith
-                    (slideOutHorizontally(slideSpec) { -it / 4 } + scaleOut(scaleSpec, targetScale = 0.95f) + fadeOut(MochiMotionTokens.FadeOut))
-            } else {
-                // Pop back to Cloud discovery home
-                (slideInHorizontally(slideSpec) { -it / 4 } + scaleIn(scaleSpec, initialScale = 0.95f) + fadeIn(MochiMotionTokens.Fade)) togetherWith
-                    (slideOutHorizontally(slideSpec) { it } + fadeOut(MochiMotionTokens.FadeOut))
-            }
-        },
-        label = "cloudDetailPushPop",
-        modifier = modifier.fillMaxSize(),
-    ) { showingDetail ->
-        Column(modifier = Modifier.fillMaxSize()) {
-            if (showingDetail && collectionTitle != null) {
-            // Unified detail view for Playlist OR Daily Recommend 30
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = topContentPadding)
-                    .padding(horizontal = 14.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(onClick = onCloseCollection, modifier = Modifier.size(36.dp).mochiPressDeform(scale = 0.9f)) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "返回", tint = palette.textPrimary)
-                }
-                Spacer(modifier = Modifier.width(6.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = collectionTitle,
-                        color = palette.textPrimary,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+    // Geometry & cached content for Card-Expand-to-Page ("卡片展开成页面") morph transition
+    var rootBounds by remember { mutableStateOf(Rect.Zero) }
+    var originRectInRoot by remember { mutableStateOf<Rect?>(null) }
+    var originCornerDp by remember { mutableStateOf(18.dp) }
+    var originCoverUrl by remember { mutableStateOf<String?>(null) }
+
+    var cachedTitle by remember { mutableStateOf("") }
+    var cachedSubtitle by remember { mutableStateOf("") }
+    var cachedTracks by remember { mutableStateOf<List<NeteaseTrack>>(emptyList()) }
+    if (inDetail) {
+        cachedTitle = cloudState.selectedCollectionTitle.orEmpty()
+        cachedSubtitle = cloudState.selectedCollectionSubtitle
+        cachedTracks = cloudState.selectedCollectionTracks
+    }
+
+    val expandProgress = remember { Animatable(if (inDetail) 1f else 0f) }
+    var showMorphOverlay by remember { mutableStateOf(inDetail) }
+
+    LaunchedEffect(inDetail) {
+        if (inDetail) {
+            showMorphOverlay = true
+            expandProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = MochiSprings.crisp(460),
+            )
+        } else if (showMorphOverlay) {
+            expandProgress.animateTo(
+                targetValue = 0f,
+                animationSpec = MochiSprings.smooth(360),
+            )
+            showMorphOverlay = false
+        }
+    }
+
+    val p = expandProgress.value.coerceIn(0f, 1f)
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .onGloballyPositioned { coords ->
+                rootBounds = coords.boundsInRoot()
+            },
+    ) {
+        // LAYER A: Cloud Discovery & Search home (stays mounted to preserve scroll position, recedes softly on card expand)
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    val s = lerp(1f, 0.94f, p)
+                    scaleX = s
+                    scaleY = s
+                    alpha = lerp(1f, 0.55f, p)
+                },
+            flingBehavior = fling,
+            contentPadding = PaddingValues(
+                start = 14.dp,
+                end = 14.dp,
+                top = topContentPadding,
+                bottom = bottomContentPadding,
+            ),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            if (cloudState.isLoading && !inDetail) {
+                item(key = "cloud_loading") {
+                    LinearProgressIndicator(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 6.dp),
+                        color = palette.accent,
+                        trackColor = palette.accentSoft,
                     )
-                    Text(
-                        text = cloudState.selectedCollectionSubtitle,
-                        color = palette.textSecondary,
-                        fontSize = 12.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                if (cloudState.selectedCollectionTracks.isNotEmpty()) {
-                    TextButton(
-                        onClick = {
-                            val tracks = cloudState.selectedCollectionTracks
-                            onPlayTrack(tracks.first(), tracks)
-                        },
-                        modifier = Modifier.mochiPressDeform(scale = 0.94f),
-                    ) {
-                        Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(2.dp))
-                        Text("播放全部", fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                    }
                 }
             }
 
-            if (cloudState.isLoading) {
-                LinearProgressIndicator(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp),
-                    color = palette.accent,
-                    trackColor = palette.accentSoft,
+            // 1. Search bar
+            item(key = "cloud_search", contentType = "cloud_search") {
+                CloudSearchBox(
+                    query = cloudState.searchQuery,
+                    onQueryChange = onSearchQueryChange,
+                    onSearchSubmit = onSearchSubmit,
                 )
             }
 
-            LazyColumn(
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-                flingBehavior = fling,
-                contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 4.dp, bottom = bottomContentPadding),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                items(
-                    items = cloudState.selectedCollectionTracks,
-                    key = { it.id },
-                    contentType = { "cloud_track" },
-                ) { track ->
-                    CloudTrackRow(
-                        track = track,
-                        isCurrent = currentCloudSongId == track.id,
-                        isPlaying = currentCloudSongId == track.id && isPlaying,
-                        isResolving = cloudState.resolvingTrackId == track.id,
-                        getCachedRemote = getCachedRemote,
-                        loadRemote = loadRemote,
-                        onClick = { onPlayTrack(track, cloudState.selectedCollectionTracks) },
-                    )
-                }
-            }
-        } else {
-            LazyColumn(
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-                flingBehavior = fling,
-                contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = topContentPadding, bottom = bottomContentPadding),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                if (cloudState.isLoading) {
-                    item(key = "cloud_loading") {
-                        LinearProgressIndicator(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp),
-                            color = palette.accent,
-                            trackColor = palette.accentSoft,
+            // 2. Search mode
+            if (cloudState.hasSearched || cloudState.searchQuery.isNotBlank()) {
+                item(key = "search_tabs", contentType = "search_tabs") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        val searchTabLabels = remember { persistentListOf("单曲", "歌单") }
+                        MochiSegmentedControl(
+                            selectedIndex = cloudState.searchTab.ordinal,
+                            onSelect = { idx ->
+                                CloudSearchTab.entries.getOrNull(idx)?.let(onSearchTabChange)
+                            },
+                            items = searchTabLabels,
+                            modifier = Modifier.weight(1f),
                         )
-                    }
-                }
-                // 1. Search bar (always at top so online search is 1 tap away)
-                item(key = "cloud_search", contentType = "cloud_search") {
-                    CloudSearchBox(
-                        query = cloudState.searchQuery,
-                        onQueryChange = onSearchQueryChange,
-                        onSearchSubmit = onSearchSubmit,
-                    )
-                }
-
-                // 2. Search mode (when user typed a query or submitted search)
-                if (cloudState.hasSearched || cloudState.searchQuery.isNotBlank()) {
-                    item(key = "search_tabs", contentType = "search_tabs") {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                        TextButton(
+                            onClick = { onSearchQueryChange("") },
+                            modifier = Modifier.mochiPressDeform(scale = 0.93f),
                         ) {
-                            val searchTabLabels = remember { persistentListOf("单曲", "歌单") }
-                            MochiSegmentedControl(
-                                selectedIndex = cloudState.searchTab.ordinal,
-                                onSelect = { idx ->
-                                    CloudSearchTab.entries.getOrNull(idx)?.let(onSearchTabChange)
-                                },
-                                items = searchTabLabels,
-                                modifier = Modifier.weight(1f),
-                            )
-                            TextButton(
-                                onClick = { onSearchQueryChange("") },
-                                modifier = Modifier.mochiPressDeform(scale = 0.93f),
-                            ) {
-                                Text("返回发现", fontSize = 12.sp)
-                            }
+                            Text("返回发现", fontSize = 12.sp)
                         }
                     }
+                }
 
-                    if (cloudState.searchTab == CloudSearchTab.SONGS) {
-                        if (cloudState.searchSongs.isNotEmpty()) {
-                            items(
-                                items = cloudState.searchSongs,
-                                key = { "search_song_${it.id}" },
-                                contentType = { "cloud_track" },
-                            ) { track ->
-                                CloudTrackRow(
-                                    track = track,
-                                    isCurrent = currentCloudSongId == track.id,
-                                    isPlaying = currentCloudSongId == track.id && isPlaying,
-                                    isResolving = cloudState.resolvingTrackId == track.id,
-                                    getCachedRemote = getCachedRemote,
-                                    loadRemote = loadRemote,
-                                    onClick = { onPlayTrack(track, cloudState.searchSongs) },
-                                )
-                            }
-                        } else if (cloudState.hasSearched && !cloudState.isLoading) {
-                            item(key = "empty_search") {
-                                Text(
-                                    text = "没有找到匹配的单曲，试试换个关键词",
-                                    color = palette.textSecondary,
-                                    fontSize = 13.sp,
-                                    modifier = Modifier.padding(vertical = 24.dp, horizontal = 8.dp),
-                                )
-                            }
+                if (cloudState.searchTab == CloudSearchTab.SONGS) {
+                    if (cloudState.searchSongs.isNotEmpty()) {
+                        items(
+                            items = cloudState.searchSongs,
+                            key = { "search_song_${it.id}" },
+                            contentType = { "cloud_track" },
+                        ) { track ->
+                            CloudTrackRow(
+                                track = track,
+                                isCurrent = currentCloudSongId == track.id,
+                                isPlaying = currentCloudSongId == track.id && isPlaying,
+                                isResolving = cloudState.resolvingTrackId == track.id,
+                                getCachedRemote = getCachedRemote,
+                                loadRemote = loadRemote,
+                                onClick = { onPlayTrack(track, cloudState.searchSongs) },
+                            )
                         }
-                    } else {
-                        if (cloudState.searchPlaylists.isNotEmpty()) {
-                            items(
-                                items = cloudState.searchPlaylists,
-                                key = { "search_pl_${it.id}" },
-                                contentType = { "cloud_playlist" },
-                            ) { item ->
-                                CloudPlaylistRow(
-                                    playlist = item,
-                                    getCachedRemote = getCachedRemote,
-                                    loadRemote = loadRemote,
-                                    onClick = { onOpenPlaylist(item) },
-                                )
-                            }
-                        } else if (cloudState.hasSearched && !cloudState.isLoading) {
-                            item(key = "empty_search_pl") {
-                                Text(
-                                    text = "没有找到匹配的歌单",
-                                    color = palette.textSecondary,
-                                    fontSize = 13.sp,
-                                    modifier = Modifier.padding(vertical = 24.dp, horizontal = 8.dp),
-                                )
-                            }
+                    } else if (cloudState.hasSearched && !cloudState.isLoading) {
+                        item(key = "empty_search") {
+                            Text(
+                                text = "没有找到匹配的单曲，试试换个关键词",
+                                color = palette.textSecondary,
+                                fontSize = 13.sp,
+                                modifier = Modifier.padding(vertical = 24.dp, horizontal = 8.dp),
+                            )
                         }
                     }
                 } else {
-                    // 3. Hot search quick chips
-                    if (cloudState.hotSearch.isNotEmpty()) {
-                        item(key = "hot_search", contentType = "hot_search") {
-                            HotSearchRow(
-                                words = cloudState.hotSearch,
-                                onWordClick = onHotWordClick,
-                            )
-                        }
-                    }
-
-                    // 4. Account + Quality compact card
-                    item(key = "account_card", contentType = "account_card") {
-                        CloudAccountCard(
-                            cloudState = cloudState,
-                            selectedQuality = selectedQuality,
-                            getCachedRemote = getCachedRemote,
-                            loadRemote = loadRemote,
-                            onLoginClick = onLoginClick,
-                            onRefreshClick = onRefreshClick,
-                            onLogoutClick = onLogoutClick,
-                            onQualityClick = onQualityClick,
-                        )
-                    }
-
-                    // 5. Daily Recommend 30 card (for signed-in accounts)
-                    if (cloudState.account != null) {
-                        item(key = "daily_recommend_banner", contentType = "daily_banner") {
-                            DailyRecommendBanner(
-                                count = cloudState.dailyRecommend.size,
-                                previewTitle = cloudState.dailyRecommend.firstOrNull()?.title,
-                                onClick = onOpenDailyRecommend,
-                            )
-                        }
-                    }
-
-                    // 6. Recommended Playlists Horizontal Shelf (Discover NetEase catalog)
-                    if (cloudState.recommendedPlaylists.isNotEmpty()) {
-                        item(key = "rec_playlists_header", contentType = "section_header") {
-                            Text(
-                                text = "发现 · 推荐歌单",
-                                color = palette.textPrimary,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(start = 4.dp, top = 2.dp),
-                            )
-                        }
-                        item(key = "rec_playlists_row", contentType = "rec_playlists_row") {
-                            LazyRow(
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                contentPadding = PaddingValues(horizontal = 2.dp),
-                            ) {
-                                items(
-                                    items = cloudState.recommendedPlaylists,
-                                    key = { "rec_${it.id}" },
-                                ) { playlist ->
-                                    RecommendedPlaylistCard(
-                                        playlist = playlist,
-                                        getCachedRemote = getCachedRemote,
-                                        loadRemote = loadRemote,
-                                        onClick = { onOpenPlaylist(playlist) },
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // 7. User's full playlists (created + collected)
-                    if (cloudState.userPlaylists.isNotEmpty()) {
-                        item(key = "user_playlists_header", contentType = "section_header") {
-                            Text(
-                                text = "我的歌单（${cloudState.userPlaylists.size}）",
-                                color = palette.textPrimary,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(start = 4.dp, top = 4.dp),
-                            )
-                        }
+                    if (cloudState.searchPlaylists.isNotEmpty()) {
                         items(
-                            items = cloudState.userPlaylists,
-                            key = { "user_pl_${it.id}" },
+                            items = cloudState.searchPlaylists,
+                            key = { "search_pl_${it.id}" },
                             contentType = { "cloud_playlist" },
                         ) { item ->
                             CloudPlaylistRow(
                                 playlist = item,
                                 getCachedRemote = getCachedRemote,
                                 loadRemote = loadRemote,
-                                onClick = { onOpenPlaylist(item) },
+                                onClickWithBounds = { rect ->
+                                    originRectInRoot = rect
+                                    originCornerDp = 16.dp
+                                    originCoverUrl = item.coverUrl
+                                    onOpenPlaylist(item)
+                                },
+                            )
+                        }
+                    } else if (cloudState.hasSearched && !cloudState.isLoading) {
+                        item(key = "empty_search_pl") {
+                            Text(
+                                text = "没有找到匹配的歌单",
+                                color = palette.textSecondary,
+                                fontSize = 13.sp,
+                                modifier = Modifier.padding(vertical = 24.dp, horizontal = 8.dp),
+                            )
+                        }
+                    }
+                }
+            } else {
+                // 3. Hot search quick chips
+                if (cloudState.hotSearch.isNotEmpty()) {
+                    item(key = "hot_search", contentType = "hot_search") {
+                        HotSearchRow(
+                            words = cloudState.hotSearch,
+                            onWordClick = onHotWordClick,
+                        )
+                    }
+                }
+
+                // 4. Account + Quality compact card
+                item(key = "account_card", contentType = "account_card") {
+                    CloudAccountCard(
+                        cloudState = cloudState,
+                        selectedQuality = selectedQuality,
+                        getCachedRemote = getCachedRemote,
+                        loadRemote = loadRemote,
+                        onLoginClick = onLoginClick,
+                        onRefreshClick = onRefreshClick,
+                        onLogoutClick = onLogoutClick,
+                        onQualityClick = onQualityClick,
+                    )
+                }
+
+                // 5. Daily Recommend 30 card (expands from card bounds into full page)
+                if (cloudState.account != null) {
+                    item(key = "daily_recommend_banner", contentType = "daily_banner") {
+                        DailyRecommendBanner(
+                            count = cloudState.dailyRecommend.size,
+                            previewTitle = cloudState.dailyRecommend.firstOrNull()?.title,
+                            onClickWithBounds = { rect ->
+                                originRectInRoot = rect
+                                originCornerDp = 18.dp
+                                originCoverUrl = cloudState.dailyRecommend.firstOrNull()?.coverUrl
+                                onOpenDailyRecommend()
+                            },
+                        )
+                    }
+                }
+
+                // 6. Recommended Playlists Horizontal Shelf (each card expands into full page)
+                if (cloudState.recommendedPlaylists.isNotEmpty()) {
+                    item(key = "rec_playlists_header", contentType = "section_header") {
+                        Text(
+                            text = "发现 · 推荐歌单",
+                            color = palette.textPrimary,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(start = 4.dp, top = 2.dp),
+                        )
+                    }
+                    item(key = "rec_playlists_row", contentType = "rec_playlists_row") {
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            contentPadding = PaddingValues(horizontal = 2.dp),
+                        ) {
+                            items(
+                                items = cloudState.recommendedPlaylists,
+                                key = { "rec_${it.id}" },
+                            ) { playlist ->
+                                RecommendedPlaylistCard(
+                                    playlist = playlist,
+                                    getCachedRemote = getCachedRemote,
+                                    loadRemote = loadRemote,
+                                    onClickWithBounds = { rect ->
+                                        originRectInRoot = rect
+                                        originCornerDp = 16.dp
+                                        originCoverUrl = playlist.coverUrl
+                                        onOpenPlaylist(playlist)
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // 7. User's full playlists (each row expands from its card bounds into full page)
+                if (cloudState.userPlaylists.isNotEmpty()) {
+                    item(key = "user_playlists_header", contentType = "section_header") {
+                        Text(
+                            text = "我的歌单（${cloudState.userPlaylists.size}）",
+                            color = palette.textPrimary,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(start = 4.dp, top = 4.dp),
+                        )
+                    }
+                    items(
+                        items = cloudState.userPlaylists,
+                        key = { "user_pl_${it.id}" },
+                        contentType = { "cloud_playlist" },
+                    ) { item ->
+                        CloudPlaylistRow(
+                            playlist = item,
+                            getCachedRemote = getCachedRemote,
+                            loadRemote = loadRemote,
+                            onClickWithBounds = { rect ->
+                                originRectInRoot = rect
+                                originCornerDp = 16.dp
+                                originCoverUrl = item.coverUrl
+                                onOpenPlaylist(item)
+                            },
+                        )
+                    }
+                }
+            }
+        }
+
+        // LAYER B + C: Card-Expand-to-Page Morph Overlay ("卡片展开成页面")
+        if (showMorphOverlay && rootBounds.width > 0f && rootBounds.height > 0f) {
+            val scrimInteraction = remember { MutableInteractionSource() }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = (if (palette.isDark) 0.42f else 0.16f) * p))
+                    .clickable(interactionSource = scrimInteraction, indication = null, onClick = {}),
+            )
+
+            val rootW = rootBounds.width
+            val rootH = rootBounds.height
+            val startRect = originRectInRoot?.let { r ->
+                Rect(
+                    left = (r.left - rootBounds.left).coerceIn(0f, rootW),
+                    top = (r.top - rootBounds.top).coerceIn(0f, rootH),
+                    right = (r.right - rootBounds.left).coerceIn(0f, rootW),
+                    bottom = (r.bottom - rootBounds.top).coerceIn(0f, rootH),
+                )
+            } ?: Rect(rootW * 0.08f, rootH * 0.25f, rootW * 0.92f, rootH * 0.45f)
+
+            val curLeft = lerp(startRect.left, 0f, p)
+            val curTop = lerp(startRect.top, 0f, p)
+            val curWidth = lerp(startRect.width.coerceAtLeast(48f), rootW, p)
+            val curHeight = lerp(startRect.height.coerceAtLeast(48f), rootH, p)
+            val curCorner = lerpDp(originCornerDp, 0.dp, p)
+            val morphShape = MochiRoundedRectangle(curCorner)
+            val morphTopPad = lerpDp(8.dp, topContentPadding, p)
+            val contentRevealAlpha = ((p - 0.12f) / 0.88f).coerceIn(0f, 1f)
+            val cardGradient = remember(palette.bgTop, palette.bgBottom, palette.accent) {
+                Brush.verticalGradient(
+                    colors = listOf(
+                        palette.bgTop,
+                        palette.bgBottom,
+                    ),
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .offset { IntOffset(curLeft.roundToInt(), curTop.roundToInt()) }
+                    .size(
+                        width = with(density) { curWidth.toDp() },
+                        height = with(density) { curHeight.toDp() },
+                    )
+                    .clip(morphShape)
+                    .background(cardGradient)
+                    .border(
+                        width = if (p < 0.98f) 1.dp else 0.dp,
+                        color = palette.borderTop.copy(alpha = (1f - p).coerceIn(0f, 1f)),
+                        shape = morphShape,
+                    ),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { alpha = contentRevealAlpha },
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = morphTopPad)
+                            .padding(horizontal = 14.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        IconButton(
+                            onClick = onCloseCollection,
+                            modifier = Modifier
+                                .size(36.dp)
+                                .mochiPressDeform(scale = 0.9f),
+                        ) {
+                            Icon(
+                                Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = "返回",
+                                tint = palette.textPrimary,
+                            )
+                        }
+                        if (!originCoverUrl.isNullOrBlank()) {
+                            Spacer(modifier = Modifier.width(4.dp))
+                            CoverArt(
+                                songId = null,
+                                uri = null,
+                                getCachedCover = { _, _ -> null },
+                                loadCover = { _, _, _ -> null },
+                                remoteUrl = originCoverUrl,
+                                getCachedRemote = getCachedRemote,
+                                loadRemote = loadRemote,
+                                modifier = Modifier.size(36.dp),
+                                shape = MochiRoundedRectangle(10.dp),
+                                targetPx = 120,
+                                iconSize = 18.dp,
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = cachedTitle,
+                                color = palette.textPrimary,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = cachedSubtitle,
+                                color = palette.textSecondary,
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (cachedTracks.isNotEmpty()) {
+                            TextButton(
+                                onClick = { onPlayTrack(cachedTracks.first(), cachedTracks) },
+                                modifier = Modifier.mochiPressDeform(scale = 0.94f),
+                            ) {
+                                Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(2.dp))
+                                Text("播放全部", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+
+                    if (cloudState.isLoading && inDetail) {
+                        LinearProgressIndicator(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp),
+                            color = palette.accent,
+                            trackColor = palette.accentSoft,
+                        )
+                    }
+
+                    LazyColumn(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        flingBehavior = fling,
+                        contentPadding = PaddingValues(
+                            start = 14.dp,
+                            end = 14.dp,
+                            top = 4.dp,
+                            bottom = bottomContentPadding,
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        items(
+                            items = cachedTracks,
+                            key = { it.id },
+                            contentType = { "cloud_track" },
+                        ) { track ->
+                            CloudTrackRow(
+                                track = track,
+                                isCurrent = currentCloudSongId == track.id,
+                                isPlaying = currentCloudSongId == track.id && isPlaying,
+                                isResolving = cloudState.resolvingTrackId == track.id,
+                                getCachedRemote = getCachedRemote,
+                                loadRemote = loadRemote,
+                                onClick = { onPlayTrack(track, cachedTracks) },
                             )
                         }
                     }
                 }
             }
-        }
         }
     }
 }
@@ -455,10 +608,11 @@ private fun HotSearchRow(
 private fun DailyRecommendBanner(
     count: Int,
     previewTitle: String?,
-    onClick: () -> Unit,
+    onClickWithBounds: (Rect?) -> Unit,
 ) {
     val palette = LocalGlassPalette.current
     val shape = remember { MochiRoundedRectangle(18.dp) }
+    var cardBounds by remember { mutableStateOf<Rect?>(null) }
     val gradient = remember(palette.accent, palette.surfaceElevated) {
         Brush.horizontalGradient(
             colors = listOf(
@@ -470,11 +624,12 @@ private fun DailyRecommendBanner(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .onGloballyPositioned { cardBounds = it.boundsInRoot() }
             .mochiPressDeform(scale = 0.975f, follow = 3.dp)
             .clip(shape)
             .background(gradient)
             .border(1.dp, palette.accent.copy(alpha = 0.45f), shape)
-            .clickable(onClick = onClick)
+            .clickable { onClickWithBounds(cardBounds) }
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -488,7 +643,7 @@ private fun DailyRecommendBanner(
             Icon(
                 imageVector = Icons.Rounded.AutoAwesome,
                 contentDescription = null,
-                tint = if (palette.isDark) androidx.compose.ui.graphics.Color(0xFF071320) else androidx.compose.ui.graphics.Color.White,
+                tint = if (palette.isDark) Color(0xFF071320) else Color.White,
                 modifier = Modifier.size(24.dp),
             )
         }
@@ -518,18 +673,20 @@ private fun RecommendedPlaylistCard(
     playlist: NeteasePlaylist,
     getCachedRemote: (String, Int) -> ImageBitmap?,
     loadRemote: suspend (String, Int) -> ImageBitmap?,
-    onClick: () -> Unit,
+    onClickWithBounds: (Rect?) -> Unit,
 ) {
     val palette = LocalGlassPalette.current
     val shape = remember { MochiRoundedRectangle(16.dp) }
+    var cardBounds by remember { mutableStateOf<Rect?>(null) }
     Column(
         modifier = Modifier
             .width(124.dp)
+            .onGloballyPositioned { cardBounds = it.boundsInRoot() }
             .mochiPressDeform(scale = 0.95f, follow = 2.dp)
             .clip(shape)
             .background(palette.surface)
             .border(0.7.dp, palette.borderTop, shape)
-            .clickable(onClick = onClick)
+            .clickable { onClickWithBounds(cardBounds) }
             .padding(8.dp),
     ) {
         CoverArt(
@@ -742,17 +899,20 @@ private fun CloudPlaylistRow(
     playlist: NeteasePlaylist,
     getCachedRemote: (String, Int) -> ImageBitmap?,
     loadRemote: suspend (String, Int) -> ImageBitmap?,
-    onClick: () -> Unit,
+    onClickWithBounds: (Rect?) -> Unit,
 ) {
     val palette = LocalGlassPalette.current
-    val shape = remember { RoundedCornerShape(16.dp) }
+    val shape = remember { MochiRoundedRectangle(16.dp) }
+    var rowBounds by remember { mutableStateOf<Rect?>(null) }
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .onGloballyPositioned { rowBounds = it.boundsInRoot() }
+            .mochiPressDeform(scale = 0.985f, follow = 2.dp)
             .clip(shape)
             .background(palette.surface)
             .border(0.8.dp, palette.borderTop, shape)
-            .clickable(onClick = onClick)
+            .clickable { onClickWithBounds(rowBounds) }
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -765,7 +925,7 @@ private fun CloudPlaylistRow(
             getCachedRemote = getCachedRemote,
             loadRemote = loadRemote,
             modifier = Modifier.size(48.dp),
-            shape = RoundedCornerShape(11.dp),
+            shape = MochiRoundedRectangle(11.dp),
             targetPx = 160,
             iconSize = 22.dp,
         )

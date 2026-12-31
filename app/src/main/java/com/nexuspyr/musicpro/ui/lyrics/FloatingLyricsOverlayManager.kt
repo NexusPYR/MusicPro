@@ -26,6 +26,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -35,9 +36,10 @@ import kotlin.math.roundToInt
  * Application-scoped status-bar / floating lyrics overlay controller.
  * - Automatically detects system status bar height (WindowInsets.Type.statusBars() + dimen fallback)
  *   and adapts to display cutouts (LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES).
+ * - Immediately stops lyric marquee & lyric updates on pause, and automatically fades out and hides
+ *   after 5 seconds of continuous pause; reappears smoothly upon resuming playback.
  * - Supports live WYSIWYG width, height, X/Y offset, text size, background alpha, touch-through lock,
  *   and direct finger dragging when unlocked.
- * - Continues updating lyrics in the background even when the user switches to other apps.
  */
 class FloatingLyricsOverlayManager(
     private val context: Context,
@@ -56,17 +58,64 @@ class FloatingLyricsOverlayManager(
     private var activeMediaId: String? = null
     private var activeLyrics: ParsedLyrics = ParsedLyrics(emptyList(), false)
     private var lyricsFetchJob: Job? = null
+    private var pauseHideJob: Job? = null
     private var lastDisplayedText: String = ""
 
+    private var isPlayingNow: Boolean = false
+    private var isPausedHidden: Boolean = false
+    private var isDragging: Boolean = false
+    private var configInitialized: Boolean = false
+
     fun start() {
+        isPlayingNow = playbackController.state.value.isPlaying
+
         // Observe FloatingLyricsConfig changes and sync overlay immediately
         mainScope.launch {
             repository.settingsFlow
                 .map { it.floatingLyrics }
                 .distinctUntilChanged()
                 .collect { config ->
+                    val firstLoad = !configInitialized
+                    configInitialized = true
                     currentConfig = config
-                    syncOverlayVisibilityAndLayout()
+                    if (firstLoad && !isPlayingNow) {
+                        // On cold start while paused, stay hidden until playback starts or user edits config
+                        isPausedHidden = true
+                        detachOverlay()
+                    } else {
+                        // User explicitly toggled or adjusted settings -> show live preview (and auto-hide after 5s if paused)
+                        isPausedHidden = false
+                        syncOverlayVisibilityAndLayout()
+                        if (!isPlayingNow && currentConfig.enabled) {
+                            schedulePauseAutoHide()
+                        }
+                    }
+                }
+        }
+
+        // Observe play/pause transitions: freeze immediately on pause, auto-hide after 5s
+        mainScope.launch {
+            playbackController.state
+                .map { it.isPlaying }
+                .distinctUntilChanged()
+                .collect { playing ->
+                    isPlayingNow = playing
+                    if (playing) {
+                        pauseHideJob?.cancel()
+                        pauseHideJob = null
+                        isPausedHidden = false
+                        if (currentConfig.enabled && hasOverlayPermission()) {
+                            syncOverlayVisibilityAndLayout()
+                            applyMarqueeState(playing = true)
+                            refreshDisplayedLyric(playbackController.progress.value.positionMs)
+                        }
+                    } else {
+                        // Immediately freeze marquee so paused status-bar lyric stops moving right away
+                        applyMarqueeState(playing = false)
+                        if (currentConfig.enabled && containerView != null) {
+                            schedulePauseAutoHide()
+                        }
+                    }
                 }
         }
 
@@ -82,15 +131,17 @@ class FloatingLyricsOverlayManager(
                         if (currentConfig.enabled) {
                             fetchLyricsForCurrentMedia()
                         }
-                        refreshDisplayedLyric(playbackController.progress.value.positionMs)
+                        if (containerView != null) {
+                            refreshDisplayedLyric(playbackController.progress.value.positionMs)
+                        }
                     }
                 }
         }
 
-        // Observe 250ms playback progress to keep floating lyric line synchronized
+        // Observe playback progress ONLY while actively playing so paused lyrics never move
         mainScope.launch {
             playbackController.progress.collect { prog ->
-                if (containerView != null) {
+                if (containerView != null && isPlayingNow) {
                     refreshDisplayedLyric(prog.positionMs)
                 }
             }
@@ -125,11 +176,42 @@ class FloatingLyricsOverlayManager(
     }
 
     fun refreshAfterPermissionResult() {
+        isPausedHidden = false
         syncOverlayVisibilityAndLayout()
+        if (!isPlayingNow && currentConfig.enabled) {
+            schedulePauseAutoHide()
+        }
+    }
+
+    private fun schedulePauseAutoHide() {
+        pauseHideJob?.cancel()
+        if (isPlayingNow || isDragging || !currentConfig.enabled) return
+        pauseHideJob = mainScope.launch {
+            delay(PAUSE_AUTO_HIDE_MS)
+            if (!isPlayingNow && !isDragging) {
+                isPausedHidden = true
+                fadeOutAndDetachOverlay()
+            }
+        }
+    }
+
+    private fun applyMarqueeState(playing: Boolean) {
+        val textView = lyricTextView ?: return
+        if (playing) {
+            textView.ellipsize = TextUtils.TruncateAt.MARQUEE
+            textView.marqueeRepeatLimit = -1
+            textView.isSelected = true
+        } else {
+            // Stop running marquee immediately on all OEM ROMs (including ColorOS/OxygenOS)
+            textView.isSelected = false
+            textView.ellipsize = TextUtils.TruncateAt.END
+        }
     }
 
     private fun syncOverlayVisibilityAndLayout() {
-        if (!currentConfig.enabled || !hasOverlayPermission()) {
+        if (!currentConfig.enabled || !hasOverlayPermission() || isPausedHidden) {
+            pauseHideJob?.cancel()
+            pauseHideJob = null
             detachOverlay()
             return
         }
@@ -137,8 +219,11 @@ class FloatingLyricsOverlayManager(
             attachOverlay()
             fetchLyricsForCurrentMedia()
         } else {
+            containerView?.animate()?.cancel()
+            containerView?.animate()?.alpha(1f)?.setDuration(180L)?.start()
             updateOverlayLayout()
         }
+        applyMarqueeState(playing = isPlayingNow)
         refreshDisplayedLyric(playbackController.progress.value.positionMs)
     }
 
@@ -148,9 +233,9 @@ class FloatingLyricsOverlayManager(
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
             isSingleLine = true
-            ellipsize = TextUtils.TruncateAt.MARQUEE
+            ellipsize = if (isPlayingNow) TextUtils.TruncateAt.MARQUEE else TextUtils.TruncateAt.END
             marqueeRepeatLimit = -1
-            isSelected = true
+            isSelected = isPlayingNow
             isHorizontalFadingEdgeEnabled = true
             setFadingEdgeLength(dpToPx(16))
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
@@ -159,6 +244,7 @@ class FloatingLyricsOverlayManager(
         }
 
         val container = FrameLayout(context).apply {
+            alpha = 0f
             addView(
                 textView,
                 FrameLayout.LayoutParams(
@@ -180,6 +266,8 @@ class FloatingLyricsOverlayManager(
             val lp = layoutParams ?: return@setOnTouchListener false
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    isDragging = true
+                    pauseHideJob?.cancel()
                     downRawX = event.rawX
                     downRawY = event.rawY
                     startX = lp.x
@@ -197,6 +285,7 @@ class FloatingLyricsOverlayManager(
                     true
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    isDragging = false
                     if (moved) {
                         val density = context.resources.displayMetrics.density.coerceAtLeast(1f)
                         val newX = (lp.x / density).roundToInt().coerceIn(-180, 180)
@@ -204,6 +293,9 @@ class FloatingLyricsOverlayManager(
                         val updated = currentConfig.copy(offsetXDp = newX, offsetYDp = newY)
                         currentConfig = updated
                         mainScope.launch { repository.updateFloatingLyrics(updated) }
+                    }
+                    if (!isPlayingNow) {
+                        schedulePauseAutoHide()
                     }
                     true
                 }
@@ -224,6 +316,7 @@ class FloatingLyricsOverlayManager(
             lyricTextView = textView
             layoutParams = lp
             lastDisplayedText = ""
+            container.animate().alpha(1f).setDuration(220L).start()
         }
     }
 
@@ -236,8 +329,23 @@ class FloatingLyricsOverlayManager(
         runCatching { windowManager.updateViewLayout(container, lp) }
     }
 
+    private fun fadeOutAndDetachOverlay() {
+        val container = containerView ?: return
+        container.animate().cancel()
+        container.animate()
+            .alpha(0f)
+            .setDuration(280L)
+            .withEndAction {
+                if (isPausedHidden || !currentConfig.enabled) {
+                    detachOverlay()
+                }
+            }
+            .start()
+    }
+
     private fun detachOverlay() {
         containerView?.let { view ->
+            view.animate().cancel()
             runCatching { windowManager.removeViewImmediate(view) }
         }
         containerView = null
@@ -340,7 +448,9 @@ class FloatingLyricsOverlayManager(
             mainScope.launch {
                 if (playbackController.state.value.currentMediaId == playback.currentMediaId) {
                     activeLyrics = parsed
-                    refreshDisplayedLyric(playbackController.progress.value.positionMs)
+                    if (containerView != null) {
+                        refreshDisplayedLyric(playbackController.progress.value.positionMs)
+                    }
                 }
             }
         }
@@ -366,5 +476,9 @@ class FloatingLyricsOverlayManager(
     private fun dpToPx(dp: Int): Int {
         val density = context.resources.displayMetrics.density
         return (dp * density).roundToInt()
+    }
+
+    companion object {
+        private const val PAUSE_AUTO_HIDE_MS = 5_000L
     }
 }

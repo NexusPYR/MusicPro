@@ -2,6 +2,9 @@ package com.nexuspyr.musicpro.ui.screen
 
 import android.net.Uri
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -45,15 +48,16 @@ import androidx.compose.material.icons.rounded.CheckBox
 import androidx.compose.material.icons.rounded.CheckBoxOutlineBlank
 import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.CloudQueue
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SkipNext
@@ -67,11 +71,15 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
@@ -98,10 +106,16 @@ import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.flow.StateFlow
 import ui.feice.mochi.anim.MochiMotionTokens
 import ui.feice.mochi.anim.MochiSprings
+import ui.feice.mochi.anim.mochiSpring
+import ui.feice.mochi.basic.MochiAlign
+import ui.feice.mochi.basic.MochiDropdownDefaults
+import ui.feice.mochi.basic.MochiIconDropdown
+import ui.feice.mochi.basic.MochiItem
 import ui.feice.mochi.basic.MochiSegmentedControl
 import ui.feice.mochi.effect.content.MochiBlurCrossfade
 import ui.feice.mochi.effect.content.MochiBlurText
 import ui.feice.mochi.effect.content.MochiBlurTransitions
+import ui.feice.mochi.effect.content.MochiDrawIcon
 import ui.feice.mochi.effect.content.mochiAnimateHeight
 import ui.feice.mochi.effect.content.mochiBounce
 import ui.feice.mochi.effect.elastic.mochiPressDeform
@@ -131,6 +145,8 @@ fun LibraryScreen(
     getCachedRemoteCover: (String, Int) -> ImageBitmap?,
     loadRemoteCover: suspend (String, Int) -> ImageBitmap?,
     onScanClick: () -> Unit,
+    onFullScanClick: () -> Unit,
+    onPickFolderClick: () -> Unit,
     onSettingsClick: () -> Unit,
     onSearchExpand: (Boolean) -> Unit,
     onSearchQueryChange: (String) -> Unit,
@@ -143,8 +159,11 @@ fun LibraryScreen(
     onBatchAddQueue: () -> Unit,
     onBatchDeleteRequest: () -> Unit,
     onSongClick: (Song) -> Unit,
-    onSongOptionsClick: (Song) -> Unit,
     onToggleSongFavorite: (Song) -> Unit,
+    onAddSongToQueue: (Song) -> Unit,
+    onShowSongDetails: (Song) -> Unit,
+    onEnterMultiSelectSong: (Long) -> Unit,
+    onRemoveSong: (Song) -> Unit,
     onMiniPlayerClick: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onSkipNext: () -> Unit,
@@ -262,15 +281,12 @@ fun LibraryScreen(
                                         onSongClick(song)
                                     }
                                 },
-                                onLongClick = {
-                                    if (state.isMultiSelectMode) {
-                                        onToggleSongSelect(song.id)
-                                    } else {
-                                        onSongOptionsClick(song)
-                                    }
-                                },
+                                onToggleSelect = { onToggleSongSelect(song.id) },
                                 onFavoriteClick = { onToggleSongFavorite(song) },
-                                onMoreClick = { onSongOptionsClick(song) },
+                                onAddToQueue = { onAddSongToQueue(song) },
+                                onShowDetails = { onShowSongDetails(song) },
+                                onEnterMultiSelect = { onEnterMultiSelectSong(song.id) },
+                                onRemove = { onRemoveSong(song) },
                             )
                         }
                     }
@@ -290,7 +306,8 @@ fun LibraryScreen(
                     activeTab = activeTab,
                     state = state,
                     cloudAccountName = cloudState.account?.nickname,
-                    onScanClick = onScanClick,
+                    onFullScanClick = onFullScanClick,
+                    onPickFolderClick = onPickFolderClick,
                     onSettingsClick = onSettingsClick,
                     onSearchExpand = onSearchExpand,
                     onSearchQueryChange = onSearchQueryChange,
@@ -388,7 +405,8 @@ private fun LibraryTopBar(
     activeTab: HomeTab,
     state: LibraryUiState,
     cloudAccountName: String?,
-    onScanClick: () -> Unit,
+    onFullScanClick: () -> Unit,
+    onPickFolderClick: () -> Unit,
     onSettingsClick: () -> Unit,
     onSearchExpand: (Boolean) -> Unit,
     onSearchQueryChange: (String) -> Unit,
@@ -500,6 +518,49 @@ private fun LibraryTopBar(
                 }
 
                 else -> {
+                    val isLocal = activeTab == HomeTab.LOCAL
+                    // 0.5x slow stroke-by-stroke draw / erase animation on tab switch
+                    val iconDrawSpec = remember { mochiSpring<Float>(durationMillis = 760, bounce = 0.0) }
+                    val localSlotWidth by animateDpAsState(
+                        targetValue = if (isLocal) 36.dp else 0.dp,
+                        animationSpec = tween(
+                            durationMillis = 380,
+                            delayMillis = if (isLocal) 0 else 420,
+                            easing = FastOutSlowInEasing,
+                        ),
+                        label = "localTopBarIconsWidth",
+                    )
+                    var scanMenuExpanded by remember { mutableStateOf(false) }
+                    LaunchedEffect(isLocal) {
+                        if (!isLocal) scanMenuExpanded = false
+                    }
+                    val scanMenuItems = remember {
+                        persistentListOf(
+                            MochiItem(
+                                label = "全盘增量同步",
+                                icon = { tint ->
+                                    Icon(
+                                        imageVector = Icons.Rounded.Refresh,
+                                        contentDescription = null,
+                                        tint = tint,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                },
+                            ),
+                            MochiItem(
+                                label = "导入指定目录",
+                                icon = { tint ->
+                                    Icon(
+                                        imageVector = Icons.Rounded.FolderOpen,
+                                        contentDescription = null,
+                                        tint = tint,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                },
+                            ),
+                        )
+                    }
+
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -531,39 +592,113 @@ private fun LibraryTopBar(
                                 transition = MochiBlurTransitions.Subtle,
                             )
                         }
-                        if (activeTab == HomeTab.LOCAL) {
+
+                        // Local-only action buttons: draw/erase stroke-by-stroke at 0.5x when switching tabs
+                        Box(
+                            modifier = Modifier
+                                .width(localSlotWidth)
+                                .height(36.dp)
+                                .clipToBounds(),
+                            contentAlignment = Alignment.Center,
+                        ) {
                             IconButton(
                                 onClick = { onSearchExpand(true) },
+                                enabled = isLocal,
                                 modifier = Modifier.size(36.dp).mochiPressDeform(scale = 0.90f, follow = 2.dp),
                             ) {
-                                Icon(Icons.Rounded.Search, contentDescription = "搜索", tint = palette.textPrimary, modifier = Modifier.size(21.dp))
-                            }
-                            IconButton(
-                                onClick = onToggleFavoritesFilter,
-                                modifier = Modifier.size(36.dp).mochiPressDeform(scale = 0.90f, follow = 2.dp),
-                            ) {
-                                Icon(
-                                    imageVector = if (state.showFavoritesOnly) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                                    contentDescription = "收藏筛选",
-                                    tint = if (state.showFavoritesOnly) palette.danger else palette.textPrimary,
-                                    modifier = Modifier
-                                        .size(21.dp)
-                                        .mochiBounce(trigger = state.showFavoritesOnly),
+                                MochiDrawIcon(
+                                    icon = Icons.Rounded.Search,
+                                    drawn = isLocal,
+                                    tint = palette.textPrimary,
+                                    size = 21.dp,
+                                    spec = iconDrawSpec,
+                                    stagger = 0.16f,
                                 )
                             }
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .width(localSlotWidth)
+                                .height(36.dp)
+                                .clipToBounds(),
+                            contentAlignment = Alignment.Center,
+                        ) {
                             IconButton(
-                                onClick = onScanClick,
+                                onClick = onToggleFavoritesFilter,
+                                enabled = isLocal,
                                 modifier = Modifier.size(36.dp).mochiPressDeform(scale = 0.90f, follow = 2.dp),
                             ) {
-                                Icon(Icons.Rounded.FolderOpen, contentDescription = "扫描本地音乐", tint = palette.textPrimary, modifier = Modifier.size(21.dp))
-                            }
-                            IconButton(
-                                onClick = onEnterMultiSelect,
-                                modifier = Modifier.size(36.dp).mochiPressDeform(scale = 0.90f, follow = 2.dp),
-                            ) {
-                                Icon(Icons.Rounded.Checklist, contentDescription = "批量管理", tint = palette.textPrimary, modifier = Modifier.size(21.dp))
+                                MochiDrawIcon(
+                                    icon = if (state.showFavoritesOnly) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                    drawn = isLocal,
+                                    tint = if (state.showFavoritesOnly) palette.danger else palette.textPrimary,
+                                    size = 21.dp,
+                                    spec = iconDrawSpec,
+                                    stagger = 0.16f,
+                                    modifier = Modifier.mochiBounce(trigger = state.showFavoritesOnly),
+                                )
                             }
                         }
+
+                        // Scan button with Liquid Glass menu growing directly out of the icon button
+                        Box(
+                            modifier = Modifier
+                                .width(localSlotWidth)
+                                .height(36.dp)
+                                .clipToBounds(),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            MochiIconDropdown(
+                                expanded = scanMenuExpanded && isLocal,
+                                onExpandedChange = { scanMenuExpanded = it },
+                                items = scanMenuItems,
+                                onItemClick = { index ->
+                                    when (index) {
+                                        0 -> onFullScanClick()
+                                        1 -> onPickFolderClick()
+                                    }
+                                },
+                                enabled = isLocal,
+                                behavior = MochiDropdownDefaults.iconBehavior(align = MochiAlign.End),
+                                menuWidth = 188.dp,
+                                size = 36.dp,
+                                icon = {
+                                    MochiDrawIcon(
+                                        icon = Icons.Rounded.FolderOpen,
+                                        drawn = isLocal,
+                                        tint = palette.textPrimary,
+                                        size = 21.dp,
+                                        spec = iconDrawSpec,
+                                        stagger = 0.16f,
+                                    )
+                                },
+                            )
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .width(localSlotWidth)
+                                .height(36.dp)
+                                .clipToBounds(),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            IconButton(
+                                onClick = onEnterMultiSelect,
+                                enabled = isLocal,
+                                modifier = Modifier.size(36.dp).mochiPressDeform(scale = 0.90f, follow = 2.dp),
+                            ) {
+                                MochiDrawIcon(
+                                    icon = Icons.Rounded.Checklist,
+                                    drawn = isLocal,
+                                    tint = palette.textPrimary,
+                                    size = 21.dp,
+                                    spec = iconDrawSpec,
+                                    stagger = 0.16f,
+                                )
+                            }
+                        }
+
                         IconButton(
                             onClick = onSettingsClick,
                             modifier = Modifier.size(36.dp).mochiPressDeform(scale = 0.90f, follow = 2.dp),
@@ -588,12 +723,17 @@ private fun SongListItem(
     getCachedCover: (Long, Int) -> ImageBitmap?,
     loadCover: suspend (Long, Uri, Int) -> ImageBitmap?,
     onClick: () -> Unit,
-    onLongClick: () -> Unit,
+    onToggleSelect: () -> Unit,
     onFavoriteClick: () -> Unit,
-    onMoreClick: () -> Unit,
+    onAddToQueue: () -> Unit,
+    onShowDetails: () -> Unit,
+    onEnterMultiSelect: () -> Unit,
+    onRemove: () -> Unit,
 ) {
     val palette = LocalGlassPalette.current
     val shape = remember { MochiRoundedRectangle(18.dp) }
+    var menuExpanded by remember(song.id) { mutableStateOf(false) }
+
     val rowBg = when {
         isSelected -> palette.accentSoft
         isCurrent -> palette.accentSoft.copy(alpha = 0.28f)
@@ -609,6 +749,66 @@ private fun SongListItem(
             if (isPlaying) append(" · 播放中")
         }
     }
+    val menuItems = remember(song.isFavorite) {
+        persistentListOf(
+            MochiItem(
+                label = if (song.isFavorite) "取消收藏" else "加入收藏",
+                icon = { tint ->
+                    Icon(
+                        imageVector = if (song.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                        contentDescription = null,
+                        tint = tint,
+                        modifier = Modifier.size(18.dp),
+                    )
+                },
+            ),
+            MochiItem(
+                label = "加入播放队列",
+                icon = { tint ->
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                        contentDescription = null,
+                        tint = tint,
+                        modifier = Modifier.size(18.dp),
+                    )
+                },
+            ),
+            MochiItem(
+                label = "歌曲详情",
+                icon = { tint ->
+                    Icon(
+                        imageVector = Icons.Rounded.Info,
+                        contentDescription = null,
+                        tint = tint,
+                        modifier = Modifier.size(18.dp),
+                    )
+                },
+            ),
+            MochiItem(
+                label = "多选管理",
+                icon = { tint ->
+                    Icon(
+                        imageVector = Icons.Rounded.Checklist,
+                        contentDescription = null,
+                        tint = tint,
+                        modifier = Modifier.size(18.dp),
+                    )
+                },
+            ),
+            MochiItem(
+                label = "从曲库移除",
+                destructive = true,
+                icon = { tint ->
+                    Icon(
+                        imageVector = Icons.Rounded.DeleteOutline,
+                        contentDescription = null,
+                        tint = tint,
+                        modifier = Modifier.size(18.dp),
+                    )
+                },
+            ),
+        )
+    }
 
     Row(
         modifier = Modifier
@@ -617,7 +817,16 @@ private fun SongListItem(
             .clip(shape)
             .background(rowBg)
             .border(0.8.dp, palette.borderTop, shape)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = {
+                    if (isMultiSelect) {
+                        onToggleSelect()
+                    } else {
+                        menuExpanded = true
+                    }
+                },
+            )
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -675,14 +884,32 @@ private fun SongListItem(
                         .mochiBounce(trigger = song.isFavorite),
                 )
             }
-            IconButton(onClick = onMoreClick, modifier = Modifier.size(36.dp)) {
-                Icon(
-                    imageVector = Icons.Rounded.MoreVert,
-                    contentDescription = "更多操作",
-                    tint = palette.textSecondary,
-                    modifier = Modifier.size(19.dp),
-                )
-            }
+            // Morphing menu growing right out of the More button
+            MochiIconDropdown(
+                expanded = menuExpanded,
+                onExpandedChange = { menuExpanded = it },
+                items = menuItems,
+                onItemClick = { index ->
+                    when (index) {
+                        0 -> onFavoriteClick()
+                        1 -> onAddToQueue()
+                        2 -> onShowDetails()
+                        3 -> onEnterMultiSelect()
+                        4 -> onRemove()
+                    }
+                },
+                behavior = MochiDropdownDefaults.iconBehavior(align = MochiAlign.End),
+                menuWidth = 176.dp,
+                size = 36.dp,
+                icon = {
+                    Icon(
+                        imageVector = Icons.Rounded.MoreVert,
+                        contentDescription = "更多操作",
+                        tint = palette.textSecondary,
+                        modifier = Modifier.size(19.dp),
+                    )
+                },
+            )
         }
     }
 }

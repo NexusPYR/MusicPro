@@ -27,7 +27,6 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -39,12 +38,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -59,11 +60,10 @@ import com.nexuspyr.musicpro.ui.screen.FullPlayerScreen
 import com.nexuspyr.musicpro.ui.screen.HomeTab
 import com.nexuspyr.musicpro.ui.screen.LibraryScreen
 import com.nexuspyr.musicpro.ui.screen.NeteaseLoginActivity
-import com.nexuspyr.musicpro.ui.screen.QueueBottomSheet
+import com.nexuspyr.musicpro.ui.screen.QueueOverlaySheet
 import com.nexuspyr.musicpro.ui.screen.ScanOptionsDialog
 import com.nexuspyr.musicpro.ui.screen.SettingsOverlaySheet
 import com.nexuspyr.musicpro.ui.screen.SongDetailsDialog
-import com.nexuspyr.musicpro.ui.screen.SongOptionsBottomSheet
 import com.nexuspyr.musicpro.ui.theme.LocalGlassPalette
 import com.nexuspyr.musicpro.ui.theme.MusicProTheme
 import com.nexuspyr.musicpro.ui.theme.ThemeRevealHost
@@ -75,6 +75,8 @@ import ui.feice.mochi.anim.MochiSprings
 import ui.feice.mochi.effect.glass.LocalMochiBackdrop
 import ui.feice.mochi.effect.glass.rememberMochiBackdrop
 
+private enum class PendingScanAction { NONE, SHOW_DIALOG, FULL_SCAN }
+
 class MainActivity : ComponentActivity() {
 
     private val viewModel: LibraryViewModel by viewModels {
@@ -85,6 +87,7 @@ class MainActivity : ComponentActivity() {
     private var showScanDialogState = mutableStateOf(false)
     private var hasOverlayPermissionState = mutableStateOf(false)
     private var pendingEnableFloatingLyrics = false
+    private var pendingScanAction = PendingScanAction.NONE
 
     private val noisyReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -105,8 +108,13 @@ class MainActivity : ComponentActivity() {
         } else {
             Manifest.permission.READ_EXTERNAL_STORAGE
         }
+        val action = pendingScanAction
+        pendingScanAction = PendingScanAction.NONE
         if (grants[audioPerm] == true) {
-            showScanDialogState.value = true
+            when (action) {
+                PendingScanAction.FULL_SCAN -> viewModel.syncDeviceLibrary()
+                else -> showScanDialogState.value = true
+            }
         } else {
             viewModel.emitMessage("需要音频读取权限才能扫描本地音乐")
         }
@@ -162,7 +170,8 @@ class MainActivity : ComponentActivity() {
                         showScanDialog = showScanDialogState.value,
                         hasOverlayPermission = hasOverlayPermissionState.value,
                         detectedStatusBarHeightDp = detectedStatusBarHeightDp,
-                        onRequestScan = { requestAudioPermissionsOrShowDialog() },
+                        onRequestScan = { requestAudioPermissions(PendingScanAction.SHOW_DIALOG) },
+                        onRequestFullScan = { requestAudioPermissions(PendingScanAction.FULL_SCAN) },
                         onDismissScanDialog = { showScanDialogState.value = false },
                         onPickFolder = { folderPickerLauncher.launch(null) },
                         onRequestOverlayPermission = { openOverlayPermissionSettings() },
@@ -216,7 +225,7 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
     }
 
-    private fun requestAudioPermissionsOrShowDialog() {
+    private fun requestAudioPermissions(action: PendingScanAction) {
         val required = buildList {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 add(Manifest.permission.READ_MEDIA_AUDIO)
@@ -227,8 +236,12 @@ class MainActivity : ComponentActivity() {
         }
         val audioPerm = required.first()
         if (ContextCompat.checkSelfPermission(this, audioPerm) == PackageManager.PERMISSION_GRANTED) {
-            showScanDialogState.value = true
+            when (action) {
+                PendingScanAction.FULL_SCAN -> viewModel.syncDeviceLibrary()
+                else -> showScanDialogState.value = true
+            }
         } else {
+            pendingScanAction = action
             permissionLauncher.launch(required.toTypedArray())
         }
     }
@@ -247,6 +260,7 @@ private fun MusicProRoot(
     hasOverlayPermission: Boolean,
     detectedStatusBarHeightDp: Int,
     onRequestScan: () -> Unit,
+    onRequestFullScan: () -> Unit,
     onDismissScanDialog: () -> Unit,
     onPickFolder: () -> Unit,
     onRequestOverlayPermission: () -> Unit,
@@ -266,9 +280,13 @@ private fun MusicProRoot(
     var showQualitySheet by remember { mutableStateOf(false) }
     var showFloatingLyricsSheet by remember { mutableStateOf(false) }
     var showCommentsSheet by remember { mutableStateOf(false) }
-    var optionTargetSong by remember { mutableStateOf<Song?>(null) }
     var detailTargetSong by remember { mutableStateOf<Song?>(null) }
+    var lastDetailSong by remember { mutableStateOf<Song?>(null) }
+    if (detailTargetSong != null) lastDetailSong = detailTargetSong
+
     var showBatchDeleteConfirm by remember { mutableStateOf(false) }
+    var lastBatchDeleteCount by remember { mutableIntStateOf(0) }
+    if (showBatchDeleteConfirm) lastBatchDeleteCount = state.selectedIds.size
 
     LaunchedEffect(Unit) {
         viewModel.messages.collect { msg ->
@@ -277,7 +295,11 @@ private fun MusicProRoot(
     }
 
     BackHandler(
-        enabled = showFloatingLyricsSheet ||
+        enabled = showBatchDeleteConfirm ||
+            detailTargetSong != null ||
+            showScanDialog ||
+            showQueueSheet ||
+            showFloatingLyricsSheet ||
             showCommentsSheet ||
             showQualitySheet ||
             showSettingsSheet ||
@@ -287,6 +309,10 @@ private fun MusicProRoot(
             state.isSearchExpanded,
     ) {
         when {
+            showBatchDeleteConfirm -> showBatchDeleteConfirm = false
+            detailTargetSong != null -> detailTargetSong = null
+            showScanDialog -> onDismissScanDialog()
+            showQueueSheet -> showQueueSheet = false
             showFloatingLyricsSheet -> showFloatingLyricsSheet = false
             showCommentsSheet -> showCommentsSheet = false
             showQualitySheet -> showQualitySheet = false
@@ -315,6 +341,8 @@ private fun MusicProRoot(
             getCachedRemoteCover = viewModel::getCachedRemoteCover,
             loadRemoteCover = viewModel::loadRemoteCover,
             onScanClick = onRequestScan,
+            onFullScanClick = onRequestFullScan,
+            onPickFolderClick = onPickFolder,
             onSettingsClick = { showSettingsSheet = true },
             onSearchExpand = { viewModel.toggleSearchExpanded(it) },
             onSearchQueryChange = { viewModel.updateSearchQuery(it) },
@@ -333,8 +361,11 @@ private fun MusicProRoot(
                     viewModel.playSong(song)
                 }
             },
-            onSongOptionsClick = { optionTargetSong = it },
             onToggleSongFavorite = { viewModel.toggleFavorite(it) },
+            onAddSongToQueue = { viewModel.addSongToQueue(it) },
+            onShowSongDetails = { detailTargetSong = it },
+            onEnterMultiSelectSong = { viewModel.enterMultiSelect(it) },
+            onRemoveSong = { viewModel.removeSong(it) },
             onMiniPlayerClick = { showFullPlayer = true },
             onTogglePlayPause = { viewModel.togglePlayPause() },
             onSkipNext = { viewModel.skipNextTrack() },
@@ -394,12 +425,30 @@ private fun MusicProRoot(
             )
         }
 
-        // Overlay sheets sit outside the backdrop source and pop in with MochiSprings elastic motion
+        // Unified Liquid Glass overlay sheets & dialogs — all share sharedBackdrop with elastic MochiSprings motion
         CompositionLocalProvider(LocalMochiBackdrop provides sharedBackdrop) {
             val sheetEnter = slideInVertically(MochiSprings.crisp<IntOffset>(400)) { it } +
                 scaleIn(MochiSprings.crisp(400), initialScale = 0.95f)
             val sheetExit = slideOutVertically(MochiSprings.smooth<IntOffset>(280)) { it } +
                 scaleOut(MochiSprings.smooth(280), targetScale = 0.97f)
+
+            val dialogEnter = scaleIn(MochiSprings.crisp(360), initialScale = 0.90f)
+            val dialogExit = scaleOut(MochiSprings.smooth(240), targetScale = 0.92f)
+
+            AnimatedVisibility(
+                visible = showQueueSheet,
+                enter = fadeIn(MochiMotionTokens.Fade),
+                exit = fadeOut(MochiMotionTokens.FadeOut),
+            ) {
+                QueueOverlaySheet(
+                    queue = state.playback.queue,
+                    currentIndex = state.playback.currentIndex,
+                    onSelectIndex = { viewModel.playbackController.skipToQueueIndex(it) },
+                    onRemoveIndex = { viewModel.playbackController.removeFromQueue(it) },
+                    onDismiss = { showQueueSheet = false },
+                    cardModifier = Modifier.animateEnterExit(enter = sheetEnter, exit = sheetExit),
+                )
+            }
 
             AnimatedVisibility(
                 visible = showSettingsSheet,
@@ -479,6 +528,50 @@ private fun MusicProRoot(
                     cardModifier = Modifier.animateEnterExit(enter = sheetEnter, exit = sheetExit),
                 )
             }
+
+            AnimatedVisibility(
+                visible = showScanDialog,
+                enter = fadeIn(MochiMotionTokens.Fade),
+                exit = fadeOut(MochiMotionTokens.FadeOut),
+            ) {
+                ScanOptionsDialog(
+                    onFullScan = { viewModel.syncDeviceLibrary() },
+                    onPickFolder = onPickFolder,
+                    onDismiss = onDismissScanDialog,
+                    cardModifier = Modifier.animateEnterExit(enter = dialogEnter, exit = dialogExit),
+                )
+            }
+
+            AnimatedVisibility(
+                visible = detailTargetSong != null,
+                enter = fadeIn(MochiMotionTokens.Fade),
+                exit = fadeOut(MochiMotionTokens.FadeOut),
+            ) {
+                lastDetailSong?.let { target ->
+                    SongDetailsDialog(
+                        song = target,
+                        onCopyPath = onCopyPath,
+                        onDismiss = { detailTargetSong = null },
+                        cardModifier = Modifier.animateEnterExit(enter = dialogEnter, exit = dialogExit),
+                    )
+                }
+            }
+
+            AnimatedVisibility(
+                visible = showBatchDeleteConfirm,
+                enter = fadeIn(MochiMotionTokens.Fade),
+                exit = fadeOut(MochiMotionTokens.FadeOut),
+            ) {
+                ConfirmBatchDeleteDialog(
+                    count = lastBatchDeleteCount,
+                    onConfirm = {
+                        showBatchDeleteConfirm = false
+                        viewModel.batchDeleteSelected()
+                    },
+                    onDismiss = { showBatchDeleteConfirm = false },
+                    cardModifier = Modifier.animateEnterExit(enter = dialogEnter, exit = dialogExit),
+                )
+            }
         }
 
         SnackbarHost(
@@ -487,55 +580,6 @@ private fun MusicProRoot(
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
                 .padding(bottom = if (showFullPlayer) 16.dp else 96.dp),
-        )
-    }
-
-    if (showQueueSheet) {
-        QueueBottomSheet(
-            queue = state.playback.queue,
-            currentIndex = state.playback.currentIndex,
-            onSelectIndex = { viewModel.playbackController.skipToQueueIndex(it) },
-            onRemoveIndex = { viewModel.playbackController.removeFromQueue(it) },
-            onDismiss = { showQueueSheet = false },
-        )
-    }
-
-    if (showScanDialog) {
-        ScanOptionsDialog(
-            onFullScan = { viewModel.syncDeviceLibrary() },
-            onPickFolder = onPickFolder,
-            onDismiss = onDismissScanDialog,
-        )
-    }
-
-    optionTargetSong?.let { target ->
-        SongOptionsBottomSheet(
-            song = target,
-            onToggleFavorite = { viewModel.toggleFavorite(target) },
-            onAddToQueue = { viewModel.addSongToQueue(target) },
-            onShowDetails = { detailTargetSong = target },
-            onEnterMultiSelect = { viewModel.enterMultiSelect(target.id) },
-            onRemove = { viewModel.removeSong(target) },
-            onDismiss = { optionTargetSong = null },
-        )
-    }
-
-    detailTargetSong?.let { target ->
-        SongDetailsDialog(
-            song = target,
-            onCopyPath = onCopyPath,
-            onDismiss = { detailTargetSong = null },
-        )
-    }
-
-    if (showBatchDeleteConfirm) {
-        ConfirmBatchDeleteDialog(
-            count = state.selectedIds.size,
-            onConfirm = {
-                showBatchDeleteConfirm = false
-                viewModel.batchDeleteSelected()
-            },
-            onDismiss = { showBatchDeleteConfirm = false },
         )
     }
 }
