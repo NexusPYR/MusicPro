@@ -11,6 +11,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -135,13 +136,13 @@ fun FullPlayerScreen(
         lyrics = loadLyrics(currentSong, playback.currentCloudSongId)
     }
 
-    val scrimAlpha = (1f - (dragOffsetY.value / 700f)).coerceIn(0.25f, 1f)
+    val scrimAlpha = (1f - (dragOffsetY.value / 700f)).coerceIn(0.20f, 1f)
+    val toggleInteraction = remember { MutableInteractionSource() }
 
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(palette.sheetSurface.copy(alpha = 0.88f * scrimAlpha))
-            .offset { IntOffset(0, dragOffsetY.value.roundToInt()) }
+            .background(palette.sheetSurface.copy(alpha = 0.90f * scrimAlpha))
             .pointerInput(Unit) {
                 detectVerticalDragGestures(
                     onVerticalDrag = { _, dragAmount ->
@@ -164,6 +165,7 @@ fun FullPlayerScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .offset { IntOffset(0, dragOffsetY.value.roundToInt()) }
                 .statusBarsPadding()
                 .navigationBarsPadding()
                 .padding(horizontal = 24.dp, vertical = 12.dp),
@@ -203,7 +205,10 @@ fun FullPlayerScreen(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .clickable { showLyrics = !showLyrics },
+                    .clickable(
+                        interactionSource = toggleInteraction,
+                        indication = null,
+                    ) { showLyrics = !showLyrics },
                 contentAlignment = Alignment.Center,
             ) {
                 AnimatedContent(targetState = showLyrics, label = "vinylOrLyrics") { lyricsVisible ->
