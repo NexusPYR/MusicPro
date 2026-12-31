@@ -44,6 +44,27 @@ enum class RepeatMode(val label: String) {
 }
 
 @Immutable
+data class FloatingLyricsConfig(
+    val enabled: Boolean = false,
+    val autoMatchStatusBarHeight: Boolean = true,
+    val widthDp: Int = 180,
+    val customHeightDp: Int = 34,
+    val offsetXDp: Int = 0,
+    val offsetYDp: Int = 0,
+    val textSizeSp: Int = 12,
+    val bgAlpha: Float = 0.55f,
+    val touchThrough: Boolean = true,
+) {
+    fun resolveHeightDp(detectedStatusBarHeightDp: Int): Int {
+        return if (autoMatchStatusBarHeight && detectedStatusBarHeightDp in 18..80) {
+            detectedStatusBarHeightDp
+        } else {
+            customHeightDp.coerceIn(18, 72)
+        }
+    }
+}
+
+@Immutable
 data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val pauseOnUnplug: Boolean = true,
@@ -51,6 +72,7 @@ data class AppSettings(
     val minDurationSec: Int = 60,
     val excludeRecordings: Boolean = true,
     val neteaseQuality: NeteaseAudioQuality = NeteaseAudioQuality.EXHIGH,
+    val floatingLyrics: FloatingLyricsConfig = FloatingLyricsConfig(),
 )
 
 @Immutable

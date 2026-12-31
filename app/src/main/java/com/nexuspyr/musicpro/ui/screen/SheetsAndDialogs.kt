@@ -35,8 +35,10 @@ import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.ThumbUpOffAlt
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -49,6 +51,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -74,6 +78,7 @@ import com.nexuspyr.musicpro.cloud.NeteaseAccount
 import com.nexuspyr.musicpro.cloud.NeteaseAudioQuality
 import com.nexuspyr.musicpro.cloud.NeteaseComment
 import com.nexuspyr.musicpro.data.model.AppSettings
+import com.nexuspyr.musicpro.data.model.FloatingLyricsConfig
 import com.nexuspyr.musicpro.data.model.ScanSummary
 import com.nexuspyr.musicpro.data.model.Song
 import com.nexuspyr.musicpro.data.model.ThemeMode
@@ -190,6 +195,7 @@ fun SettingsOverlaySheet(
     onAutoResumeChange: (Boolean) -> Unit,
     onExcludeRecordingsChange: (Boolean) -> Unit,
     onQualityClick: () -> Unit,
+    onFloatingLyricsClick: () -> Unit,
     onNeteaseLoginClick: () -> Unit,
     onNeteaseLogoutClick: () -> Unit,
     onDismiss: () -> Unit,
@@ -320,6 +326,50 @@ fun SettingsOverlaySheet(
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
                         .background(palette.accentSoft)
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = palette.textSecondary, modifier = Modifier.size(18.dp))
+            }
+
+            HorizontalDivider(color = palette.borderBottom)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onFloatingLyricsClick)
+                    .padding(vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Lyrics,
+                    contentDescription = null,
+                    tint = palette.accent,
+                    modifier = Modifier.size(21.dp),
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("状态栏 / 悬浮歌词", color = palette.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    val fl = settings.floatingLyrics
+                    Text(
+                        text = if (fl.enabled) {
+                            "已开启 · 宽 ${fl.widthDp}dp · ${if (fl.autoMatchStatusBarHeight) "自动状态栏高度" else "高 ${fl.customHeightDp}dp"}"
+                        } else {
+                            "自定义状态栏歌词区域长度、高度与位置"
+                        },
+                        color = palette.textSecondary,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Text(
+                    text = if (settings.floatingLyrics.enabled) "已开启" else "未开启",
+                    color = if (settings.floatingLyrics.enabled) palette.accent else palette.textSecondary,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (settings.floatingLyrics.enabled) palette.accentSoft else palette.borderBottom)
                         .padding(horizontal = 8.dp, vertical = 3.dp),
                 )
                 Spacer(modifier = Modifier.width(4.dp))
@@ -978,6 +1028,328 @@ private fun formatCommentCount(count: Long): String = when {
     count >= 100_000L -> "${count / 10_000}万+"
     count >= 10_000L -> String.format(java.util.Locale.US, "%.1f万", count / 10_000.0)
     else -> count.toString()
+}
+
+@Composable
+fun FloatingLyricsSettingsSheet(
+    config: FloatingLyricsConfig,
+    detectedStatusBarHeightDp: Int,
+    hasOverlayPermission: Boolean,
+    onRequestOverlayPermission: () -> Unit,
+    onConfigChange: (FloatingLyricsConfig) -> Unit,
+    onDismiss: () -> Unit,
+    cardModifier: Modifier = Modifier,
+) {
+    val palette = LocalGlassPalette.current
+    val sheetShape = remember { RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp) }
+    val scrimInteraction = remember { MutableInteractionSource() }
+    val cardInteraction = remember { MutableInteractionSource() }
+    val effectiveHeightDp = config.resolveHeightDp(detectedStatusBarHeightDp)
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = if (palette.isDark) 0.48f else 0.28f))
+            .clickable(interactionSource = scrimInteraction, indication = null, onClick = onDismiss),
+        contentAlignment = Alignment.BottomCenter,
+    ) {
+        Column(
+            modifier = cardModifier
+                .fillMaxWidth()
+                .heightIn(max = 620.dp)
+                .clip(sheetShape)
+                .background(palette.sheetSurface)
+                .border(1.dp, palette.borderTop, sheetShape)
+                .clickable(interactionSource = cardInteraction, indication = null, onClick = {})
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 14.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .width(40.dp)
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(palette.textSecondary.copy(alpha = 0.35f)),
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "自定义状态栏 / 悬浮歌词",
+                        color = palette.textPrimary,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = if (detectedStatusBarHeightDp > 0) {
+                            "已自动读取系统状态栏高度：${detectedStatusBarHeightDp} dp"
+                        } else {
+                            "未能读取系统状态栏高度，请通过下方滑块自定义"
+                        },
+                        color = palette.accent,
+                        fontSize = 11.sp,
+                    )
+                }
+                IconButton(
+                    onClick = {
+                        onConfigChange(
+                            FloatingLyricsConfig(
+                                enabled = config.enabled,
+                                autoMatchStatusBarHeight = detectedStatusBarHeightDp > 0,
+                            ),
+                        )
+                    },
+                    modifier = Modifier.size(34.dp),
+                ) {
+                    Icon(Icons.Rounded.RestartAlt, contentDescription = "恢复默认", tint = palette.textSecondary)
+                }
+                IconButton(onClick = onDismiss, modifier = Modifier.size(34.dp)) {
+                    Icon(Icons.Rounded.Close, contentDescription = "关闭", tint = palette.textSecondary)
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+            HorizontalDivider(color = palette.borderBottom)
+
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                if (!hasOverlayPermission) {
+                    item(key = "perm_banner") {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Button(
+                            onClick = onRequestOverlayPermission,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = palette.accent),
+                        ) {
+                            Text("先授予「显示在其他应用上层」权限")
+                        }
+                    }
+                }
+
+                item(key = "toggle_enable") {
+                    SettingSwitchRow(
+                        title = "开启状态栏 / 悬浮歌词",
+                        subtitle = "切到桌面或其他应用时也可实时显示当前歌词",
+                        checked = config.enabled && hasOverlayPermission,
+                        onCheckedChange = { wantEnable ->
+                            if (wantEnable && !hasOverlayPermission) {
+                                onRequestOverlayPermission()
+                            } else {
+                                onConfigChange(config.copy(enabled = wantEnable))
+                            }
+                        },
+                    )
+                }
+
+                item(key = "toggle_auto_height") {
+                    SettingSwitchRow(
+                        title = "自动适配系统状态栏高度",
+                        subtitle = if (detectedStatusBarHeightDp > 0) {
+                            "当前生效高度：${effectiveHeightDp} dp（关闭后可自由拖动高度）"
+                        } else {
+                            "当前设备未返回状态栏高度，已自动使用自定义高度"
+                        },
+                        checked = config.autoMatchStatusBarHeight,
+                        onCheckedChange = { auto ->
+                            onConfigChange(
+                                config.copy(
+                                    autoMatchStatusBarHeight = auto,
+                                    customHeightDp = if (!auto && detectedStatusBarHeightDp in 18..72) {
+                                        detectedStatusBarHeightDp
+                                    } else {
+                                        config.customHeightDp
+                                    },
+                                ),
+                            )
+                        },
+                    )
+                }
+
+                item(key = "slider_height") {
+                    LabeledSliderRow(
+                        label = "歌词区域高度",
+                        valueText = "${effectiveHeightDp} dp${if (config.autoMatchStatusBarHeight && detectedStatusBarHeightDp > 0) "（自动）" else ""}",
+                        value = effectiveHeightDp.toFloat(),
+                        valueRange = 18f..72f,
+                        enabled = !config.autoMatchStatusBarHeight || detectedStatusBarHeightDp <= 0,
+                        onValueChange = { v ->
+                            onConfigChange(
+                                config.copy(
+                                    autoMatchStatusBarHeight = false,
+                                    customHeightDp = v.toInt().coerceIn(18, 72),
+                                ),
+                            )
+                        },
+                    )
+                }
+
+                item(key = "slider_width") {
+                    LabeledSliderRow(
+                        label = "歌词区域长度（宽度）",
+                        valueText = "${config.widthDp} dp",
+                        value = config.widthDp.toFloat(),
+                        valueRange = 80f..360f,
+                        enabled = true,
+                        onValueChange = { v ->
+                            onConfigChange(config.copy(widthDp = v.toInt().coerceIn(80, 360)))
+                        },
+                    )
+                }
+
+                item(key = "pos_presets") {
+                    Column(modifier = Modifier.padding(top = 4.dp)) {
+                        Text("状态栏快捷位置（避开前置挖孔）", color = palette.textSecondary, fontSize = 12.sp)
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            FilterChip(
+                                selected = config.offsetXDp <= -60 && config.offsetYDp == 0,
+                                onClick = { onConfigChange(config.copy(offsetXDp = -95, offsetYDp = 0)) },
+                                label = { Text("状态栏靠左", fontSize = 12.sp) },
+                            )
+                            FilterChip(
+                                selected = config.offsetXDp in -59..59 && config.offsetYDp == 0,
+                                onClick = { onConfigChange(config.copy(offsetXDp = 0, offsetYDp = 0)) },
+                                label = { Text("状态栏居中", fontSize = 12.sp) },
+                            )
+                            FilterChip(
+                                selected = config.offsetXDp >= 60 && config.offsetYDp == 0,
+                                onClick = { onConfigChange(config.copy(offsetXDp = 95, offsetYDp = 0)) },
+                                label = { Text("状态栏靠右", fontSize = 12.sp) },
+                            )
+                        }
+                    }
+                }
+
+                item(key = "slider_offset_x") {
+                    LabeledSliderRow(
+                        label = "水平微调（X 偏移）",
+                        valueText = "${config.offsetXDp} dp",
+                        value = config.offsetXDp.toFloat(),
+                        valueRange = -180f..180f,
+                        enabled = true,
+                        onValueChange = { v ->
+                            onConfigChange(config.copy(offsetXDp = v.toInt().coerceIn(-180, 180)))
+                        },
+                    )
+                }
+
+                item(key = "slider_offset_y") {
+                    LabeledSliderRow(
+                        label = "垂直位置（距顶部 Y 偏移）",
+                        valueText = if (config.offsetYDp == 0) "0 dp（紧贴状态栏）" else "${config.offsetYDp} dp",
+                        value = config.offsetYDp.toFloat(),
+                        valueRange = 0f..300f,
+                        enabled = true,
+                        onValueChange = { v ->
+                            onConfigChange(config.copy(offsetYDp = v.toInt().coerceIn(0, 300)))
+                        },
+                    )
+                }
+
+                item(key = "slider_text_size") {
+                    LabeledSliderRow(
+                        label = "字体大小",
+                        valueText = "${config.textSizeSp} sp",
+                        value = config.textSizeSp.toFloat(),
+                        valueRange = 10f..20f,
+                        enabled = true,
+                        onValueChange = { v ->
+                            onConfigChange(config.copy(textSizeSp = v.toInt().coerceIn(10, 20)))
+                        },
+                    )
+                }
+
+                item(key = "slider_bg_alpha") {
+                    LabeledSliderRow(
+                        label = "背景透明度",
+                        valueText = if (config.bgAlpha <= 0.02f) "0%（纯透明）" else "${(config.bgAlpha * 100).toInt()}%",
+                        value = config.bgAlpha,
+                        valueRange = 0f..0.85f,
+                        enabled = true,
+                        onValueChange = { v ->
+                            onConfigChange(config.copy(bgAlpha = v.coerceIn(0f, 0.85f)))
+                        },
+                    )
+                }
+
+                item(key = "toggle_touch_through") {
+                    SettingSwitchRow(
+                        title = "锁定位置（触摸穿透）",
+                        subtitle = if (config.touchThrough) {
+                            "已锁定：不遮挡顶部点击与下拉状态栏"
+                        } else {
+                            "已解锁：可直接用手指拖动顶部高亮框微调位置"
+                        },
+                        checked = config.touchThrough,
+                        onCheckedChange = { locked ->
+                            onConfigChange(config.copy(touchThrough = locked))
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LabeledSliderRow(
+    label: String,
+    valueText: String,
+    value: Float,
+    valueRange: ClosedFloatingPointRange<Float>,
+    enabled: Boolean,
+    onValueChange: (Float) -> Unit,
+) {
+    val palette = LocalGlassPalette.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = label,
+                color = if (enabled) palette.textPrimary else palette.textSecondary,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+            )
+            Text(
+                text = valueText,
+                color = if (enabled) palette.accent else palette.textSecondary,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+        Slider(
+            value = value.coerceIn(valueRange.start, valueRange.endInclusive),
+            onValueChange = onValueChange,
+            valueRange = valueRange,
+            enabled = enabled,
+            colors = SliderDefaults.colors(
+                thumbColor = palette.accent,
+                activeTrackColor = palette.accent,
+                inactiveTrackColor = palette.accent.copy(alpha = 0.22f),
+            ),
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
 }
 
 @Composable

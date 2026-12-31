@@ -50,4 +50,17 @@ class LyricsParserTest {
         assertEquals("你好世界", parsed.lines[0].translation)
         assertEquals("第二行", parsed.lines[1].translation)
     }
+
+    @Test
+    fun `applies standard LRC global offset tag to synced timestamps`() {
+        val lrc = """
+            [offset:1500]
+            [00:10.00]Line One
+            [00:01.00]Early Clamped
+        """.trimIndent()
+        val parsed = LyricsParser.parse(lrc)
+        assertTrue(parsed.isSynced)
+        assertEquals(0L, parsed.lines[0].timeMs)
+        assertEquals(8_500L, parsed.lines[1].timeMs)
+    }
 }

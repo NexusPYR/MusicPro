@@ -301,8 +301,9 @@ class NeteaseClient(
         val item = resp?.optJSONArray("data")?.optJSONObject(0) ?: return null
         val url = normalizeHttps(item.optString("url"))
         if (url.isBlank() || url == "null") return null
-        val trialObj = item.opt("freeTrialInfo")
-        val isTrial = trialObj != null && trialObj != JSONObject.NULL && trialObj.toString() != "null"
+        val trialObj = item.optJSONObject("freeTrialInfo")
+        val isTrial = trialObj != null
+        val trialStartSec = trialObj?.optLong("start", 0L)?.coerceAtLeast(0L) ?: 0L
         return NeteaseStreamInfo(
             url = url,
             actualLevel = item.optString("level").ifBlank { requestedLevel },
@@ -310,6 +311,7 @@ class NeteaseClient(
             type = item.optString("type", "mp3"),
             sizeBytes = item.optLong("size", 0L),
             isTrial = isTrial,
+            trialStartMs = trialStartSec * 1000L,
         )
     }
 

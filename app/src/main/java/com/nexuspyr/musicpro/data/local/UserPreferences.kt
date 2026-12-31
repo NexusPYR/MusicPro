@@ -5,11 +5,13 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.nexuspyr.musicpro.cloud.NeteaseAudioQuality
 import com.nexuspyr.musicpro.data.model.AppSettings
+import com.nexuspyr.musicpro.data.model.FloatingLyricsConfig
 import com.nexuspyr.musicpro.data.model.ThemeMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -27,6 +29,17 @@ class UserPreferences(private val context: Context) {
         val MIN_DURATION_SEC = intPreferencesKey("min_duration_sec")
         val EXCLUDE_RECORDINGS = booleanPreferencesKey("exclude_recordings")
         val NETEASE_QUALITY = stringPreferencesKey("netease_quality")
+
+        // Floating / Status-bar lyrics preferences
+        val FL_ENABLED = booleanPreferencesKey("fl_enabled")
+        val FL_AUTO_HEIGHT = booleanPreferencesKey("fl_auto_height")
+        val FL_WIDTH_DP = intPreferencesKey("fl_width_dp")
+        val FL_HEIGHT_DP = intPreferencesKey("fl_height_dp")
+        val FL_OFFSET_X_DP = intPreferencesKey("fl_offset_x_dp")
+        val FL_OFFSET_Y_DP = intPreferencesKey("fl_offset_y_dp")
+        val FL_TEXT_SIZE_SP = intPreferencesKey("fl_text_size_sp")
+        val FL_BG_ALPHA = floatPreferencesKey("fl_bg_alpha")
+        val FL_TOUCH_THROUGH = booleanPreferencesKey("fl_touch_through")
     }
 
     private val servicePrefs by lazy {
@@ -41,6 +54,17 @@ class UserPreferences(private val context: Context) {
             minDurationSec = prefs[Keys.MIN_DURATION_SEC] ?: 60,
             excludeRecordings = prefs[Keys.EXCLUDE_RECORDINGS] ?: true,
             neteaseQuality = NeteaseAudioQuality.fromLevel(prefs[Keys.NETEASE_QUALITY]),
+            floatingLyrics = FloatingLyricsConfig(
+                enabled = prefs[Keys.FL_ENABLED] ?: false,
+                autoMatchStatusBarHeight = prefs[Keys.FL_AUTO_HEIGHT] ?: true,
+                widthDp = (prefs[Keys.FL_WIDTH_DP] ?: 180).coerceIn(80, 360),
+                customHeightDp = (prefs[Keys.FL_HEIGHT_DP] ?: 34).coerceIn(18, 72),
+                offsetXDp = (prefs[Keys.FL_OFFSET_X_DP] ?: 0).coerceIn(-180, 180),
+                offsetYDp = (prefs[Keys.FL_OFFSET_Y_DP] ?: 0).coerceIn(0, 360),
+                textSizeSp = (prefs[Keys.FL_TEXT_SIZE_SP] ?: 12).coerceIn(10, 20),
+                bgAlpha = (prefs[Keys.FL_BG_ALPHA] ?: 0.55f).coerceIn(0f, 0.85f),
+                touchThrough = prefs[Keys.FL_TOUCH_THROUGH] ?: true,
+            ),
         )
     }
 
@@ -68,6 +92,20 @@ class UserPreferences(private val context: Context) {
 
     suspend fun setNeteaseQuality(quality: NeteaseAudioQuality) {
         context.musicProDataStore.edit { it[Keys.NETEASE_QUALITY] = quality.level }
+    }
+
+    suspend fun updateFloatingLyrics(config: FloatingLyricsConfig) {
+        context.musicProDataStore.edit {
+            it[Keys.FL_ENABLED] = config.enabled
+            it[Keys.FL_AUTO_HEIGHT] = config.autoMatchStatusBarHeight
+            it[Keys.FL_WIDTH_DP] = config.widthDp.coerceIn(80, 360)
+            it[Keys.FL_HEIGHT_DP] = config.customHeightDp.coerceIn(18, 72)
+            it[Keys.FL_OFFSET_X_DP] = config.offsetXDp.coerceIn(-180, 180)
+            it[Keys.FL_OFFSET_Y_DP] = config.offsetYDp.coerceIn(0, 360)
+            it[Keys.FL_TEXT_SIZE_SP] = config.textSizeSp.coerceIn(10, 20)
+            it[Keys.FL_BG_ALPHA] = config.bgAlpha.coerceIn(0f, 0.85f)
+            it[Keys.FL_TOUCH_THROUGH] = config.touchThrough
+        }
     }
 
     companion object {

@@ -1,5 +1,6 @@
 package com.nexuspyr.musicpro.util
 
+import com.nexuspyr.musicpro.data.model.FloatingLyricsConfig
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -52,5 +53,17 @@ class FormatUtilsTest {
                 excludeRecordings = true,
             ),
         )
+    }
+
+    @Test
+    fun `floating lyrics config auto-adapts to detected status bar height and falls back safely`() {
+        val autoCfg = FloatingLyricsConfig(autoMatchStatusBarHeight = true, customHeightDp = 30)
+        assertEquals(38, autoCfg.resolveHeightDp(detectedStatusBarHeightDp = 38))
+        assertEquals(30, autoCfg.resolveHeightDp(detectedStatusBarHeightDp = 0))
+
+        val manualCfg = FloatingLyricsConfig(autoMatchStatusBarHeight = false, customHeightDp = 44)
+        assertEquals(44, manualCfg.resolveHeightDp(detectedStatusBarHeightDp = 38))
+        assertEquals(18, manualCfg.copy(customHeightDp = 5).resolveHeightDp(38))
+        assertEquals(72, manualCfg.copy(customHeightDp = 120).resolveHeightDp(38))
     }
 }

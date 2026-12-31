@@ -10,8 +10,10 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.media.AudioManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -50,6 +52,7 @@ import com.nexuspyr.musicpro.ui.glass.blurSubtreeWhen
 import com.nexuspyr.musicpro.ui.screen.AudioQualitySheet
 import com.nexuspyr.musicpro.ui.screen.CommentsOverlaySheet
 import com.nexuspyr.musicpro.ui.screen.ConfirmBatchDeleteDialog
+import com.nexuspyr.musicpro.ui.screen.FloatingLyricsSettingsSheet
 import com.nexuspyr.musicpro.ui.screen.FullPlayerScreen
 import com.nexuspyr.musicpro.ui.screen.HomeTab
 import com.nexuspyr.musicpro.ui.screen.LibraryScreen
@@ -73,6 +76,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private var showScanDialogState = mutableStateOf(false)
+    private var hasOverlayPermissionState = mutableStateOf(false)
+    private var pendingEnableFloatingLyrics = false
 
     private val noisyReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -128,12 +133,17 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        hasOverlayPermissionState.value = Settings.canDrawOverlays(this)
         registerReceiver(noisyReceiver, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY))
 
         setContent {
             val state by viewModel.uiState.collectAsStateWithLifecycle()
             val revealController = rememberThemeRevealController()
             val systemDark = isSystemInDarkTheme()
+            val app = application as MusicProApplication
+            val detectedStatusBarHeightDp = remember {
+                app.floatingLyricsManager.detectStatusBarHeightDp()
+            }
 
             ThemeRevealHost(controller = revealController) {
                 MusicProTheme(
@@ -143,9 +153,12 @@ class MainActivity : ComponentActivity() {
                     MusicProRoot(
                         viewModel = viewModel,
                         showScanDialog = showScanDialogState.value,
+                        hasOverlayPermission = hasOverlayPermissionState.value,
+                        detectedStatusBarHeightDp = detectedStatusBarHeightDp,
                         onRequestScan = { requestAudioPermissionsOrShowDialog() },
                         onDismissScanDialog = { showScanDialogState.value = false },
                         onPickFolder = { folderPickerLauncher.launch(null) },
+                        onRequestOverlayPermission = { openOverlayPermissionSettings() },
                         onLaunchNeteaseLogin = {
                             neteaseLoginLauncher.launch(
                                 NeteaseLoginActivity.createIntent(this, clearCookies = false),
@@ -164,6 +177,30 @@ class MainActivity : ComponentActivity() {
                     )
                 }
             }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val granted = Settings.canDrawOverlays(this)
+        hasOverlayPermissionState.value = granted
+        val app = application as MusicProApplication
+        if (granted && pendingEnableFloatingLyrics) {
+            pendingEnableFloatingLyrics = false
+            val cur = viewModel.uiState.value.settings.floatingLyrics
+            viewModel.updateFloatingLyrics(cur.copy(enabled = true))
+        }
+        app.floatingLyricsManager.refreshAfterPermissionResult()
+    }
+
+    private fun openOverlayPermissionSettings() {
+        pendingEnableFloatingLyrics = true
+        val intent = Intent(
+            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+            Uri.parse("package:$packageName"),
+        )
+        runCatching { startActivity(intent) }.onFailure {
+            viewModel.emitMessage("请在系统设置中手动开启「显示在其他应用上层」权限")
         }
     }
 
@@ -200,9 +237,12 @@ class MainActivity : ComponentActivity() {
 private fun MusicProRoot(
     viewModel: LibraryViewModel,
     showScanDialog: Boolean,
+    hasOverlayPermission: Boolean,
+    detectedStatusBarHeightDp: Int,
     onRequestScan: () -> Unit,
     onDismissScanDialog: () -> Unit,
     onPickFolder: () -> Unit,
+    onRequestOverlayPermission: () -> Unit,
     onLaunchNeteaseLogin: () -> Unit,
     onAnimatedThemeChange: (ThemeMode, Offset) -> Unit,
     onCopyPath: (String) -> Unit,
@@ -217,6 +257,7 @@ private fun MusicProRoot(
     var showQueueSheet by remember { mutableStateOf(false) }
     var showSettingsSheet by remember { mutableStateOf(false) }
     var showQualitySheet by remember { mutableStateOf(false) }
+    var showFloatingLyricsSheet by remember { mutableStateOf(false) }
     var showCommentsSheet by remember { mutableStateOf(false) }
     var optionTargetSong by remember { mutableStateOf<Song?>(null) }
     var detailTargetSong by remember { mutableStateOf<Song?>(null) }
@@ -229,7 +270,8 @@ private fun MusicProRoot(
     }
 
     BackHandler(
-        enabled = showCommentsSheet ||
+        enabled = showFloatingLyricsSheet ||
+            showCommentsSheet ||
             showQualitySheet ||
             showSettingsSheet ||
             showFullPlayer ||
@@ -238,6 +280,7 @@ private fun MusicProRoot(
             state.isSearchExpanded,
     ) {
         when {
+            showFloatingLyricsSheet -> showFloatingLyricsSheet = false
             showCommentsSheet -> showCommentsSheet = false
             showQualitySheet -> showQualitySheet = false
             showSettingsSheet -> showSettingsSheet = false
@@ -359,6 +402,10 @@ private fun MusicProRoot(
                     showSettingsSheet = false
                     showQualitySheet = true
                 },
+                onFloatingLyricsClick = {
+                    showSettingsSheet = false
+                    showFloatingLyricsSheet = true
+                },
                 onNeteaseLoginClick = {
                     showSettingsSheet = false
                     activeTab = HomeTab.CLOUD
@@ -403,6 +450,25 @@ private fun MusicProRoot(
                 loadRemote = viewModel::loadRemoteCover,
                 onLoadMore = { viewModel.loadMoreComments() },
                 onDismiss = { showCommentsSheet = false },
+                cardModifier = Modifier.animateEnterExit(
+                    enter = slideInVertically(tween(260)) { it },
+                    exit = slideOutVertically(tween(200)) { it },
+                ),
+            )
+        }
+
+        AnimatedVisibility(
+            visible = showFloatingLyricsSheet,
+            enter = fadeIn(tween(200)),
+            exit = fadeOut(tween(180)),
+        ) {
+            FloatingLyricsSettingsSheet(
+                config = state.settings.floatingLyrics,
+                detectedStatusBarHeightDp = detectedStatusBarHeightDp,
+                hasOverlayPermission = hasOverlayPermission,
+                onRequestOverlayPermission = onRequestOverlayPermission,
+                onConfigChange = { viewModel.updateFloatingLyrics(it) },
+                onDismiss = { showFloatingLyricsSheet = false },
                 cardModifier = Modifier.animateEnterExit(
                     enter = slideInVertically(tween(260)) { it },
                     exit = slideOutVertically(tween(200)) { it },

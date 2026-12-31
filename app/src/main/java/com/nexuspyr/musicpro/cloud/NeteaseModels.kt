@@ -73,6 +73,7 @@ data class NeteaseStreamInfo(
     val type: String,
     val sizeBytes: Long,
     val isTrial: Boolean,
+    val trialStartMs: Long = 0L,
 ) {
     val displayBadge: String
         get() {

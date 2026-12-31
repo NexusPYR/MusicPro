@@ -7,6 +7,7 @@ import com.nexuspyr.musicpro.data.local.SongDao
 import com.nexuspyr.musicpro.data.local.SongEntity
 import com.nexuspyr.musicpro.data.local.UserPreferences
 import com.nexuspyr.musicpro.data.model.AppSettings
+import com.nexuspyr.musicpro.data.model.FloatingLyricsConfig
 import com.nexuspyr.musicpro.data.model.ScanSummary
 import com.nexuspyr.musicpro.data.model.Song
 import com.nexuspyr.musicpro.data.model.ThemeMode
@@ -107,6 +108,8 @@ class MusicRepository(
         songDao.recordPlayback(songId, System.currentTimeMillis())
     }
 
+    suspend fun getSongById(songId: Long): Song? = songDao.getSongById(songId)?.toDomain()
+
     fun getCachedCover(songId: Long, targetPx: Int): ImageBitmap? =
         scanner.getCachedCover(songId, targetPx)
 
@@ -124,6 +127,7 @@ class MusicRepository(
     suspend fun setExcludeRecordings(enabled: Boolean) = preferences.setExcludeRecordings(enabled)
     suspend fun setMinDurationSec(seconds: Int) = preferences.setMinDurationSec(seconds)
     suspend fun setNeteaseQuality(quality: NeteaseAudioQuality) = preferences.setNeteaseQuality(quality)
+    suspend fun updateFloatingLyrics(config: FloatingLyricsConfig) = preferences.updateFloatingLyrics(config)
 
     private fun SongEntity.toCachedState(): CachedTrackState = CachedTrackState(
         id = id,

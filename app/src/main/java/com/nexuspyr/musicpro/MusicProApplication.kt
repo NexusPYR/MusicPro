@@ -8,6 +8,7 @@ import com.nexuspyr.musicpro.data.local.UserPreferences
 import com.nexuspyr.musicpro.data.repository.MediaStoreScanner
 import com.nexuspyr.musicpro.data.repository.MusicRepository
 import com.nexuspyr.musicpro.player.PlaybackController
+import com.nexuspyr.musicpro.ui.lyrics.FloatingLyricsOverlayManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -24,6 +25,9 @@ class MusicProApplication : Application() {
         private set
 
     lateinit var playbackController: PlaybackController
+        private set
+
+    lateinit var floatingLyricsManager: FloatingLyricsOverlayManager
         private set
 
     override fun onCreate() {
@@ -46,5 +50,13 @@ class MusicProApplication : Application() {
             },
         )
         playbackController.connect()
+
+        floatingLyricsManager = FloatingLyricsOverlayManager(
+            context = this,
+            repository = repository,
+            neteaseRepository = neteaseRepository,
+            playbackController = playbackController,
+        )
+        floatingLyricsManager.start()
     }
 }

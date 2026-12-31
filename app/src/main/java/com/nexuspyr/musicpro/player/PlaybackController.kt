@@ -58,6 +58,7 @@ data class PlaybackUiState(
     val currentUri: Uri? = null,
     val currentCoverUrl: String? = null,
     val currentQualityBadge: String? = null,
+    val lyricBaseOffsetMs: Long = 0L,
     val isPlaying: Boolean = false,
     val playWhenReady: Boolean = false,
     val repeatMode: RepeatMode = RepeatMode.ALL,
@@ -156,12 +157,16 @@ class PlaybackController(
         streamUrl: String,
         qualityBadge: String? = null,
         startPositionMs: Long = 0L,
+        lyricBaseOffsetMs: Long = 0L,
     ) {
         val c = controller ?: return
         val extras = Bundle().apply {
             putString(EXTRA_COVER_URL, track.coverUrl)
             if (!qualityBadge.isNullOrBlank()) {
                 putString(EXTRA_QUALITY_BADGE, qualityBadge)
+            }
+            if (lyricBaseOffsetMs > 0L) {
+                putLong(EXTRA_LYRIC_BASE_OFFSET_MS, lyricBaseOffsetMs)
             }
         }
         val item = MediaItem.Builder()
@@ -296,7 +301,7 @@ class PlaybackController(
                     positionMs = c.currentPosition.coerceAtLeast(0L),
                     durationMs = c.duration.coerceAtLeast(0L),
                 )
-                delay(250L)
+                delay(120L)
             }
         }
     }
@@ -311,6 +316,7 @@ class PlaybackController(
         val coverUrl = currentItem?.mediaMetadata?.extras?.getString(EXTRA_COVER_URL)
             ?: currentItem?.mediaMetadata?.artworkUri?.toString()
         val qualityBadge = currentItem?.mediaMetadata?.extras?.getString(EXTRA_QUALITY_BADGE)
+        val lyricBaseOffsetMs = currentItem?.mediaMetadata?.extras?.getLong(EXTRA_LYRIC_BASE_OFFSET_MS, 0L) ?: 0L
 
         val mode = when {
             c.shuffleModeEnabled -> RepeatMode.SHUFFLE
@@ -350,6 +356,7 @@ class PlaybackController(
                 currentUri = currentItem?.localConfiguration?.uri,
                 currentCoverUrl = coverUrl,
                 currentQualityBadge = qualityBadge,
+                lyricBaseOffsetMs = lyricBaseOffsetMs,
                 isPlaying = c.isPlaying,
                 playWhenReady = c.playWhenReady,
                 repeatMode = mode,
@@ -376,5 +383,6 @@ class PlaybackController(
         const val CLOUD_ID_PREFIX = "cloud:"
         private const val EXTRA_COVER_URL = "cover_url"
         private const val EXTRA_QUALITY_BADGE = "quality_badge"
+        private const val EXTRA_LYRIC_BASE_OFFSET_MS = "lyric_base_offset_ms"
     }
 }

@@ -15,6 +15,7 @@ import com.nexuspyr.musicpro.cloud.NeteasePlaylist
 import com.nexuspyr.musicpro.cloud.NeteaseRepository
 import com.nexuspyr.musicpro.cloud.NeteaseTrack
 import com.nexuspyr.musicpro.data.model.AppSettings
+import com.nexuspyr.musicpro.data.model.FloatingLyricsConfig
 import com.nexuspyr.musicpro.data.model.RepeatMode
 import com.nexuspyr.musicpro.data.model.ScanSummary
 import com.nexuspyr.musicpro.data.model.Song
@@ -405,6 +406,10 @@ class LibraryViewModel(
         viewModelScope.launch { repository.setExcludeRecordings(enabled) }
     }
 
+    fun updateFloatingLyrics(config: FloatingLyricsConfig) {
+        viewModelScope.launch { repository.updateFloatingLyrics(config) }
+    }
+
     fun setNeteaseQuality(quality: NeteaseAudioQuality) {
         viewModelScope.launch {
             repository.setNeteaseQuality(quality)
@@ -659,6 +664,7 @@ class LibraryViewModel(
                         streamUrl = stream.url,
                         qualityBadge = badge,
                         startPositionMs = startPositionMs,
+                        lyricBaseOffsetMs = stream.trialStartMs,
                     )
                     if (stream.isTrial) {
                         _messages.tryEmit("正在试听《${track.title}》（官方试听 · $badge）")
@@ -687,6 +693,7 @@ class LibraryViewModel(
             val resolvedId = directCloudId ?: matchNeteaseSongId(
                 title = title,
                 artist = playback.currentArtist,
+                targetDurationMs = uiState.value.currentSong?.durationMs ?: playbackProgress.value.durationMs,
             )
             if (resolvedId == null) {
                 _commentsState.update { it.copy(isLoading = false) }
@@ -782,7 +789,7 @@ class LibraryViewModel(
         if (localSong != null) {
             val localLyrics = repository.loadLyrics(localSong)
             if (localLyrics.lines.isNotEmpty()) return localLyrics
-            val matchedId = matchNeteaseSongId(localSong.title, localSong.artist)
+            val matchedId = matchNeteaseSongId(localSong.title, localSong.artist, localSong.durationMs)
             if (matchedId != null) {
                 return runCatching { neteaseRepository.loadCloudLyrics(matchedId) }
                     .getOrDefault(ParsedLyrics(emptyList(), false))
@@ -791,15 +798,51 @@ class LibraryViewModel(
         return ParsedLyrics(emptyList(), false)
     }
 
-    private suspend fun matchNeteaseSongId(title: String, artist: String): Long? {
+    private suspend fun matchNeteaseSongId(
+        title: String,
+        artist: String,
+        targetDurationMs: Long = 0L,
+    ): Long? {
         val cleanTitle = title.trim()
         if (cleanTitle.isBlank() || cleanTitle == "准备播放" || cleanTitle == "未知歌曲") return null
-        val cleanArtist = artist.takeIf { it.isNotBlank() && it != "未知艺术家" && !it.startsWith("点击曲库") }.orEmpty()
+        val cleanArtist = artist.takeIf {
+            it.isNotBlank() && it != "未知艺术家" && !it.startsWith("点击曲库")
+        }.orEmpty()
         val query = if (cleanArtist.isNotBlank()) "$cleanTitle $cleanArtist" else cleanTitle
         return runCatching {
-            neteaseRepository.searchTracks(query).firstOrNull()?.id
-                ?: if (cleanArtist.isNotBlank()) neteaseRepository.searchTracks(cleanTitle).firstOrNull()?.id else null
+            val candidates = neteaseRepository.searchTracks(query).ifEmpty {
+                if (cleanArtist.isNotBlank()) neteaseRepository.searchTracks(cleanTitle) else emptyList()
+            }
+            pickBestTrackMatch(candidates, cleanTitle, cleanArtist, targetDurationMs)?.id
         }.getOrNull()
+    }
+
+    private fun pickBestTrackMatch(
+        candidates: List<NeteaseTrack>,
+        title: String,
+        artist: String,
+        targetDurationMs: Long,
+    ): NeteaseTrack? {
+        if (candidates.isEmpty()) return null
+        if (targetDurationMs <= 0L) return candidates.first()
+
+        // Prefer candidates whose duration is closest to the local audio file to avoid Live/Remix/Cover desync
+        val normTitle = title.lowercase()
+        val normArtist = artist.lowercase()
+        return candidates.minByOrNull { c ->
+            val durationDiffMs = kotlin.math.abs(c.durationMs - targetDurationMs)
+            var penalty = durationDiffMs
+            if (!c.title.lowercase().contains(normTitle) && !normTitle.contains(c.title.lowercase())) {
+                penalty += 30_000L
+            }
+            if (normArtist.isNotBlank() &&
+                !c.artist.lowercase().contains(normArtist) &&
+                !normArtist.contains(c.artist.lowercase())
+            ) {
+                penalty += 15_000L
+            }
+            penalty
+        }
     }
 
     class Factory(

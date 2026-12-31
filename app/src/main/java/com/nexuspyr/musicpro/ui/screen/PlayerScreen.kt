@@ -55,6 +55,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -83,6 +84,7 @@ import com.nexuspyr.musicpro.ui.theme.LocalGlassPalette
 import com.nexuspyr.musicpro.util.FormatUtils
 import com.nexuspyr.musicpro.util.LyricsParser
 import com.nexuspyr.musicpro.util.ParsedLyrics
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -118,6 +120,7 @@ fun FullPlayerScreen(
     var showLyrics by remember { mutableStateOf(false) }
     var lyrics by remember(playback.currentMediaId) { mutableStateOf(ParsedLyrics(emptyList(), false)) }
     var isLoadingLyrics by remember(playback.currentMediaId) { mutableStateOf(false) }
+    var manualOffsetMs by remember(playback.currentMediaId) { mutableLongStateOf(0L) }
     var isSeeking by remember { mutableStateOf(false) }
     var sliderDragMs by remember { mutableFloatStateOf(0f) }
 
@@ -142,8 +145,9 @@ fun FullPlayerScreen(
         isLoadingLyrics = false
     }
 
-    val activeLyricIndex = remember(lyrics, progress.positionMs) {
-        LyricsParser.findActiveLineIndex(lyrics, progress.positionMs)
+    val effectiveLyricPosMs = (progress.positionMs + playback.lyricBaseOffsetMs + manualOffsetMs).coerceAtLeast(0L)
+    val activeLyricIndex = remember(lyrics, effectiveLyricPosMs) {
+        LyricsParser.findActiveLineIndex(lyrics, effectiveLyricPosMs)
     }
     val previewLyric = if (activeLyricIndex in lyrics.lines.indices) {
         lyrics.lines[activeLyricIndex]
@@ -219,11 +223,7 @@ fun FullPlayerScreen(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxWidth()
-                    .clickable(
-                        interactionSource = toggleInteraction,
-                        indication = null,
-                    ) { showLyrics = !showLyrics },
+                    .fillMaxWidth(),
                 contentAlignment = Alignment.Center,
             ) {
                 AnimatedContent(targetState = showLyrics, label = "vinylOrLyrics") { lyricsVisible ->
@@ -232,12 +232,26 @@ fun FullPlayerScreen(
                             lyrics = lyrics,
                             isLoading = isLoadingLyrics,
                             activeIndex = activeLyricIndex,
-                            onLineTap = { timeMs ->
-                                if (lyrics.isSynced) onSeekTo(timeMs)
+                            manualOffsetMs = manualOffsetMs,
+                            onAdjustOffset = { delta -> manualOffsetMs += delta },
+                            onResetOffset = { manualOffsetMs = 0L },
+                            onConfirmSeek = { lyricTimeMs ->
+                                if (lyrics.isSynced) {
+                                    val targetPlayerPos = (lyricTimeMs - playback.lyricBaseOffsetMs - manualOffsetMs)
+                                        .coerceAtLeast(0L)
+                                    onSeekTo(targetPlayerPos)
+                                }
                             },
+                            onBackToVinyl = { showLyrics = false },
                         )
                     } else {
                         Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clickable(
+                                    interactionSource = toggleInteraction,
+                                    indication = null,
+                                ) { showLyrics = true },
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center,
                         ) {
@@ -506,7 +520,11 @@ private fun LyricsPane(
     lyrics: ParsedLyrics,
     isLoading: Boolean,
     activeIndex: Int,
-    onLineTap: (Long) -> Unit,
+    manualOffsetMs: Long,
+    onAdjustOffset: (Long) -> Unit,
+    onResetOffset: () -> Unit,
+    onConfirmSeek: (Long) -> Unit,
+    onBackToVinyl: () -> Unit,
 ) {
     val palette = LocalGlassPalette.current
     if (isLoading) {
@@ -520,9 +538,15 @@ private fun LyricsPane(
         return
     }
     if (lyrics.lines.isEmpty()) {
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        val emptyTap = remember { MutableInteractionSource() }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clickable(interactionSource = emptyTap, indication = null, onClick = onBackToVinyl),
+            contentAlignment = Alignment.Center,
+        ) {
             Text(
-                text = "暂无同步歌词\n点击返回黑胶封面",
+                text = "暂无同步歌词\n轻点返回黑胶封面",
                 color = palette.textSecondary,
                 fontSize = 14.sp,
                 textAlign = TextAlign.Center,
@@ -533,45 +557,193 @@ private fun LyricsPane(
     }
 
     val listState = rememberLazyListState()
-    LaunchedEffect(activeIndex) {
-        if (activeIndex >= 0) {
+    var pendingSeekIndex by remember(lyrics) { mutableStateOf<Int?>(null) }
+    var userBrowsing by remember { mutableStateOf(false) }
+
+    // Pause auto-scroll briefly while user manually scrolls lyrics
+    LaunchedEffect(listState.isScrollInProgress) {
+        if (listState.isScrollInProgress) {
+            userBrowsing = true
+        } else if (userBrowsing) {
+            delay(3_000L)
+            userBrowsing = false
+        }
+    }
+
+    // Auto-dismiss pending seek confirmation if user doesn't confirm within 4.5s
+    LaunchedEffect(pendingSeekIndex) {
+        if (pendingSeekIndex != null) {
+            delay(4_500L)
+            pendingSeekIndex = null
+        }
+    }
+
+    LaunchedEffect(activeIndex, userBrowsing, pendingSeekIndex) {
+        if (activeIndex >= 0 && !userBrowsing && pendingSeekIndex == null) {
             listState.animateScrollToItem((activeIndex - 2).coerceAtLeast(0))
         }
     }
 
-    LazyColumn(
-        state = listState,
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(vertical = 48.dp, horizontal = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        itemsIndexed(lyrics.lines) { index, line ->
-            val isActive = index == activeIndex
-            Column(
+    val selectedLine = pendingSeekIndex?.let { idx -> lyrics.lines.getOrNull(idx) }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        // Explicit 2-step seek confirmation pill (prevents accidental tap-to-seek)
+        if (selectedLine != null && lyrics.isSynced) {
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .clickable(enabled = lyrics.isSynced) { onLineTap(line.timeMs) }
-                    .padding(vertical = 4.dp, horizontal = 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
+                    .padding(bottom = 8.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(palette.accentSoft)
+                    .border(1.dp, palette.accent.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
+                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Text(
-                    text = line.text,
-                    color = if (isActive) palette.accent else palette.textSecondary.copy(alpha = 0.85f),
-                    fontSize = if (isActive) 18.sp else 15.sp,
-                    fontWeight = if (isActive) FontWeight.Bold else FontWeight.Normal,
-                    textAlign = TextAlign.Center,
-                )
-                if (!line.translation.isNullOrBlank()) {
-                    Spacer(modifier = Modifier.height(3.dp))
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable {
+                            onConfirmSeek(selectedLine.timeMs)
+                            pendingSeekIndex = null
+                            userBrowsing = false
+                        }
+                        .padding(vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PlayArrow,
+                        contentDescription = "确认跳转",
+                        tint = palette.accent,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = line.translation,
-                        color = if (isActive) palette.textPrimary.copy(alpha = 0.9f) else palette.textSecondary.copy(alpha = 0.65f),
-                        fontSize = if (isActive) 14.sp else 12.sp,
-                        textAlign = TextAlign.Center,
+                        text = "跳转到 ${FormatUtils.formatDuration(selectedLine.timeMs)} 播放",
+                        color = palette.accent,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
+                Text(
+                    text = "取消",
+                    color = palette.textSecondary,
+                    fontSize = 12.sp,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { pendingSeekIndex = null }
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                )
+            }
+        }
+
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+            contentPadding = PaddingValues(vertical = 36.dp, horizontal = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            itemsIndexed(lyrics.lines) { index, line ->
+                val isActive = index == activeIndex
+                val isPending = index == pendingSeekIndex
+                val rowInteraction = remember(index) { MutableInteractionSource() }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(if (isPending) palette.accentSoft.copy(alpha = 0.45f) else Color.Transparent)
+                        .border(
+                            width = if (isPending) 1.dp else 0.dp,
+                            color = if (isPending) palette.accent else Color.Transparent,
+                            shape = RoundedCornerShape(12.dp),
+                        )
+                        .clickable(
+                            enabled = lyrics.isSynced,
+                            interactionSource = rowInteraction,
+                            indication = null,
+                        ) {
+                            // Step 1: Select line for confirmation instead of seeking immediately
+                            pendingSeekIndex = if (pendingSeekIndex == index) null else index
+                        }
+                        .padding(vertical = 6.dp, horizontal = 10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        text = line.text,
+                        color = when {
+                            isPending -> palette.textPrimary
+                            isActive -> palette.accent
+                            else -> palette.textSecondary.copy(alpha = 0.85f)
+                        },
+                        fontSize = if (isActive || isPending) 18.sp else 15.sp,
+                        fontWeight = if (isActive || isPending) FontWeight.Bold else FontWeight.Normal,
+                        textAlign = TextAlign.Center,
+                    )
+                    if (!line.translation.isNullOrBlank()) {
+                        Spacer(modifier = Modifier.height(3.dp))
+                        Text(
+                            text = line.translation,
+                            color = if (isActive || isPending) palette.textPrimary.copy(alpha = 0.9f) else palette.textSecondary.copy(alpha = 0.65f),
+                            fontSize = if (isActive || isPending) 14.sp else 12.sp,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                }
+            }
+        }
+
+        // Compact timeline calibration bar (-0.5s / offset / +0.5s) for fine-tuning any song
+        if (lyrics.isSynced) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+            ) {
+                val pillShape = remember { RoundedCornerShape(10.dp) }
+                Text(
+                    text = "-0.5s",
+                    color = palette.textSecondary,
+                    fontSize = 11.sp,
+                    modifier = Modifier
+                        .clip(pillShape)
+                        .background(palette.surface)
+                        .clickable { onAdjustOffset(-500L) }
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = if (manualOffsetMs == 0L) {
+                        "歌词轴 0.0s"
+                    } else {
+                        val sign = if (manualOffsetMs > 0L) "+" else ""
+                        String.format(java.util.Locale.US, "校准 %s%.1fs（点此重置）", sign, manualOffsetMs / 1000.0)
+                    },
+                    color = if (manualOffsetMs == 0L) palette.textSecondary else palette.accent,
+                    fontSize = 11.sp,
+                    modifier = Modifier
+                        .clip(pillShape)
+                        .clickable(enabled = manualOffsetMs != 0L, onClick = onResetOffset)
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "+0.5s",
+                    color = palette.textSecondary,
+                    fontSize = 11.sp,
+                    modifier = Modifier
+                        .clip(pillShape)
+                        .background(palette.surface)
+                        .clickable { onAdjustOffset(500L) }
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                )
             }
         }
     }

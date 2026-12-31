@@ -17,12 +17,16 @@ data class ParsedLyrics(
 )
 
 /**
- * Pure Kotlin LRC lyrics parser with multi-timestamp support, bilingual translation
- * alignment (matching NetEase lrc + tlyric), and plain-text fallback.
+ * Pure Kotlin LRC lyrics parser with:
+ * - `[offset:±ms]` global timeline offset support
+ * - multi-timestamp line expansion & chronological sorting
+ * - bilingual translation (`tlyric`) alignment
+ * - plain-text fallback
  */
 object LyricsParser {
 
     private val TIME_TAG_REGEX = Regex("""\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?]""")
+    private val OFFSET_TAG_REGEX = Regex("""^\[offset\s*:\s*([+-]?\d+)\s*]$""", RegexOption.IGNORE_CASE)
 
     fun parse(rawText: String?, rawTranslation: String? = null): ParsedLyrics {
         val main = parseSingle(rawText)
@@ -31,10 +35,9 @@ object LyricsParser {
         val trans = parseSingle(rawTranslation)
         if (!trans.isSynced || trans.lines.isEmpty()) return main
 
-        // Align translation lines to the nearest primary lyric line within 250ms
         val merged = main.lines.map { line ->
             val matched = trans.lines.minByOrNull { abs(it.timeMs - line.timeMs) }
-                ?.takeIf { abs(it.timeMs - line.timeMs) <= 250L && it.text != line.text }
+                ?.takeIf { abs(it.timeMs - line.timeMs) <= 300L && it.text != line.text }
             if (matched != null) line.copy(translation = matched.text) else line
         }
         return ParsedLyrics(lines = merged, isSynced = true)
@@ -43,6 +46,16 @@ object LyricsParser {
     private fun parseSingle(rawText: String?): ParsedLyrics {
         if (rawText.isNullOrBlank()) {
             return ParsedLyrics(emptyList(), isSynced = false)
+        }
+
+        // Standard LRC `[offset:ms]`: positive means lyrics appear earlier (subtract from timestamp)
+        var globalOffsetMs = 0L
+        for (rawLine in rawText.lineSequence()) {
+            val m = OFFSET_TAG_REGEX.matchEntire(rawLine.trim())
+            if (m != null) {
+                globalOffsetMs = m.groupValues[1].toLongOrNull() ?: 0L
+                break
+            }
         }
 
         val syncedLines = mutableListOf<LyricLine>()
@@ -66,12 +79,9 @@ object LyricsParser {
                         2 -> (fractionRaw.toLongOrNull() ?: 0L) * 10L
                         else -> fractionRaw.take(3).toLongOrNull() ?: 0L
                     }
-                    syncedLines.add(
-                        LyricLine(
-                            timeMs = minutes * 60_000L + seconds * 1_000L + millis,
-                            text = lyricText,
-                        ),
-                    )
+                    val adjustedMs = (minutes * 60_000L + seconds * 1_000L + millis - globalOffsetMs)
+                        .coerceAtLeast(0L)
+                    syncedLines.add(LyricLine(timeMs = adjustedMs, text = lyricText))
                 }
             } else if (!isMetadataTag(trimmed)) {
                 plainLines.add(LyricLine(timeMs = 0L, text = trimmed))
