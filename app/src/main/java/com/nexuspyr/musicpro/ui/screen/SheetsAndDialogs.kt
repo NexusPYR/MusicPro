@@ -84,9 +84,13 @@ import com.nexuspyr.musicpro.data.model.Song
 import com.nexuspyr.musicpro.data.model.ThemeMode
 import com.nexuspyr.musicpro.player.QueueEntry
 import com.nexuspyr.musicpro.ui.components.CoverArt
+import com.nexuspyr.musicpro.ui.glass.GlassSurface
 import com.nexuspyr.musicpro.ui.theme.LocalGlassPalette
 import com.nexuspyr.musicpro.ui.viewmodel.CommentsUiState
 import com.nexuspyr.musicpro.util.FormatUtils
+import ui.feice.mochi.basic.MochiSwitch
+import ui.feice.mochi.effect.elastic.mochiPressDeform
+import ui.feice.mochi.theme.MochiGlassDefaults
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -209,21 +213,26 @@ fun SettingsOverlaySheet(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = if (palette.isDark) 0.45f else 0.28f))
+            .background(Color.Black.copy(alpha = if (palette.isDark) 0.42f else 0.24f))
             .clickable(interactionSource = scrimInteraction, indication = null, onClick = onDismiss),
         contentAlignment = Alignment.BottomCenter,
     ) {
-        Column(
+        GlassSurface(
             modifier = cardModifier
                 .fillMaxWidth()
-                .clip(sheetShape)
-                .background(palette.sheetSurface)
-                .border(1.dp, palette.borderTop, sheetShape)
-                .clickable(interactionSource = cardInteraction, indication = null, onClick = {})
+                .padding(horizontal = 10.dp)
                 .navigationBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 14.dp)
-                .padding(bottom = 14.dp),
+                .padding(bottom = 10.dp)
+                .clickable(interactionSource = cardInteraction, indication = null, onClick = {}),
+            cornerRadius = 28.dp,
+            material = MochiGlassDefaults.Thick,
         ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 14.dp)
+                    .padding(bottom = 6.dp),
+            ) {
             // Drag handle bar
             Box(
                 modifier = Modifier
@@ -407,6 +416,7 @@ fun SettingsOverlaySheet(
                     fontSize = 12.sp,
                 )
             }
+            }
         }
     }
 }
@@ -430,7 +440,7 @@ private fun SettingSwitchRow(
             Text(subtitle, color = palette.textSecondary, fontSize = 12.sp)
         }
         Spacer(modifier = Modifier.width(12.dp))
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        MochiSwitch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
 
@@ -653,21 +663,26 @@ fun AudioQualitySheet(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = if (palette.isDark) 0.48f else 0.30f))
+            .background(Color.Black.copy(alpha = if (palette.isDark) 0.44f else 0.26f))
             .clickable(interactionSource = scrimInteraction, indication = null, onClick = onDismiss),
         contentAlignment = Alignment.BottomCenter,
     ) {
-        Column(
+        GlassSurface(
             modifier = cardModifier
                 .fillMaxWidth()
-                .clip(sheetShape)
-                .background(palette.sheetSurface)
-                .border(1.dp, palette.borderTop, sheetShape)
-                .clickable(interactionSource = cardInteraction, indication = null, onClick = {})
+                .padding(horizontal = 10.dp)
                 .navigationBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 14.dp)
-                .padding(bottom = 14.dp),
+                .padding(bottom = 10.dp)
+                .clickable(interactionSource = cardInteraction, indication = null, onClick = {}),
+            cornerRadius = 28.dp,
+            material = MochiGlassDefaults.Thick,
         ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 14.dp)
+                    .padding(bottom = 6.dp),
+            ) {
             Box(
                 modifier = Modifier
                     .align(Alignment.CenterHorizontally)
@@ -762,6 +777,7 @@ fun AudioQualitySheet(
                         }
                     }
                 }
+            }
             }
         }
     }
@@ -1049,21 +1065,26 @@ fun FloatingLyricsSettingsSheet(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = if (palette.isDark) 0.48f else 0.28f))
+            .background(Color.Black.copy(alpha = if (palette.isDark) 0.44f else 0.26f))
             .clickable(interactionSource = scrimInteraction, indication = null, onClick = onDismiss),
         contentAlignment = Alignment.BottomCenter,
     ) {
-        Column(
+        GlassSurface(
             modifier = cardModifier
                 .fillMaxWidth()
                 .heightIn(max = 620.dp)
-                .clip(sheetShape)
-                .background(palette.sheetSurface)
-                .border(1.dp, palette.borderTop, sheetShape)
-                .clickable(interactionSource = cardInteraction, indication = null, onClick = {})
+                .padding(horizontal = 10.dp)
                 .navigationBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 14.dp),
+                .padding(bottom = 10.dp)
+                .clickable(interactionSource = cardInteraction, indication = null, onClick = {}),
+            cornerRadius = 28.dp,
+            material = MochiGlassDefaults.Thick,
         ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 14.dp),
+            ) {
             Box(
                 modifier = Modifier
                     .align(Alignment.CenterHorizontally)
@@ -1299,6 +1320,7 @@ fun FloatingLyricsSettingsSheet(
                         },
                     )
                 }
+            }
             }
         }
     }

@@ -4,6 +4,7 @@ import android.app.Activity
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.LocalOverscrollFactory
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
@@ -13,11 +14,18 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import com.nexuspyr.musicpro.data.model.ThemeMode
+import ui.feice.mochi.effect.overscroll.MochiOverscrollFactory
+import ui.feice.mochi.theme.MochiTheme
+import ui.feice.mochi.theme.animateMochiColorScheme
+import ui.feice.mochi.theme.mochiGlassMaterials
+import ui.feice.mochi.theme.darkColorScheme as mochiDarkColorScheme
+import ui.feice.mochi.theme.lightColorScheme as mochiLightColorScheme
 
 @Immutable
 data class GlassPalette(
@@ -93,8 +101,6 @@ fun MusicProTheme(
     val target = if (isDark) DarkGlassPalette else LightGlassPalette
     val spec = tween<Color>(durationMillis = 360, easing = FastOutSlowInEasing)
 
-    // Smooth color crossfade fallback for system theme changes; converges faster than
-    // the 520ms circular reveal so ending the reveal never causes a snap.
     val bgTop by animateColorAsState(target.bgTop, spec, label = "bgTop")
     val bgMid by animateColorAsState(target.bgMid, spec, label = "bgMid")
     val bgBottom by animateColorAsState(target.bgBottom, spec, label = "bgBottom")
@@ -154,6 +160,17 @@ fun MusicProTheme(
         )
     }
 
+    val mochiColors = animateMochiColorScheme(
+        target = if (isDark) {
+            mochiDarkColorScheme(keyColor = DarkGlassPalette.accent)
+        } else {
+            mochiLightColorScheme(keyColor = LightGlassPalette.accent)
+        },
+        animate = !instantSwitch,
+    )
+    val mochiMaterials = remember { mochiGlassMaterials() }
+    val overscrollFactory = remember { MochiOverscrollFactory() }
+
     val view = LocalView.current
     if (!view.isInEditMode) {
         SideEffect {
@@ -165,10 +182,19 @@ fun MusicProTheme(
         }
     }
 
-    CompositionLocalProvider(LocalGlassPalette provides palette) {
-        MaterialTheme(
-            colorScheme = colorScheme,
-            content = content,
-        )
+    MochiTheme(
+        colors = mochiColors,
+        materials = mochiMaterials,
+        systemBarAppearance = false,
+    ) {
+        CompositionLocalProvider(
+            LocalGlassPalette provides palette,
+            LocalOverscrollFactory provides overscrollFactory,
+        ) {
+            MaterialTheme(
+                colorScheme = colorScheme,
+                content = content,
+            )
+        }
     }
 }

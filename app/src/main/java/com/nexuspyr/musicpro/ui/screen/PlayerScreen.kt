@@ -87,6 +87,9 @@ import com.nexuspyr.musicpro.util.ParsedLyrics
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import ui.feice.mochi.effect.content.mochiBounce
+import ui.feice.mochi.effect.elastic.mochiPressDeform
+import ui.feice.mochi.effect.overscroll.MochiScrollDefaults
 import kotlin.math.roundToInt
 
 @Composable
@@ -345,7 +348,7 @@ fun FullPlayerScreen(
                         }
                     }
                 }
-                IconButton(onClick = onOpenComments) {
+                IconButton(onClick = onOpenComments, modifier = Modifier.mochiPressDeform(scale = 0.88f, follow = 2.dp)) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.Chat,
                         contentDescription = "网易云评论",
@@ -356,12 +359,15 @@ fun FullPlayerScreen(
                 IconButton(
                     onClick = onToggleFavorite,
                     enabled = currentSong != null || playback.currentCloudSongId != null,
+                    modifier = Modifier.mochiPressDeform(scale = 0.88f, follow = 2.dp),
                 ) {
                     Icon(
                         imageVector = if (isCurrentLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                         contentDescription = "收藏",
                         tint = if (isCurrentLiked) palette.danger else palette.textPrimary,
-                        modifier = Modifier.size(25.dp),
+                        modifier = Modifier
+                            .size(25.dp)
+                            .mochiBounce(trigger = isCurrentLiked),
                     )
                 }
             }
@@ -411,16 +417,24 @@ fun FullPlayerScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceEvenly,
             ) {
-                IconButton(onClick = onCycleRepeatMode) {
+                IconButton(onClick = onCycleRepeatMode, modifier = Modifier.mochiPressDeform(scale = 0.88f, follow = 2.dp)) {
                     val icon = when (playback.repeatMode) {
                         RepeatMode.ALL -> Icons.Rounded.Repeat
                         RepeatMode.ONE -> Icons.Rounded.RepeatOne
                         RepeatMode.SHUFFLE -> Icons.Rounded.Shuffle
                     }
-                    Icon(icon, contentDescription = playback.repeatMode.label, tint = palette.textPrimary)
+                    Icon(
+                        icon,
+                        contentDescription = playback.repeatMode.label,
+                        tint = palette.textPrimary,
+                        modifier = Modifier.mochiBounce(trigger = playback.repeatMode),
+                    )
                 }
 
-                IconButton(onClick = onSkipPrevious, modifier = Modifier.size(48.dp)) {
+                IconButton(
+                    onClick = onSkipPrevious,
+                    modifier = Modifier.size(48.dp).mochiPressDeform(scale = 0.88f, follow = 2.dp),
+                ) {
                     Icon(
                         Icons.Rounded.SkipPrevious,
                         contentDescription = "上一首",
@@ -432,6 +446,7 @@ fun FullPlayerScreen(
                 Box(
                     modifier = Modifier
                         .size(66.dp)
+                        .mochiPressDeform(scale = 0.90f, follow = 3.dp)
                         .clip(CircleShape)
                         .background(palette.accent)
                         .clickable(onClick = onTogglePlayPause),
@@ -441,11 +456,16 @@ fun FullPlayerScreen(
                         imageVector = if (playback.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                         contentDescription = "播放或暂停",
                         tint = if (palette.isDark) Color(0xFF071320) else Color.White,
-                        modifier = Modifier.size(36.dp),
+                        modifier = Modifier
+                            .size(36.dp)
+                            .mochiBounce(trigger = playback.isPlaying),
                     )
                 }
 
-                IconButton(onClick = onSkipNext, modifier = Modifier.size(48.dp)) {
+                IconButton(
+                    onClick = onSkipNext,
+                    modifier = Modifier.size(48.dp).mochiPressDeform(scale = 0.88f, follow = 2.dp),
+                ) {
                     Icon(
                         Icons.Rounded.SkipNext,
                         contentDescription = "下一首",
@@ -454,7 +474,7 @@ fun FullPlayerScreen(
                     )
                 }
 
-                IconButton(onClick = onOpenQueue) {
+                IconButton(onClick = onOpenQueue, modifier = Modifier.mochiPressDeform(scale = 0.88f, follow = 2.dp)) {
                     Icon(Icons.AutoMirrored.Rounded.QueueMusic, contentDescription = "播放队列", tint = palette.textPrimary)
                 }
             }
@@ -642,6 +662,7 @@ private fun LyricsPane(
 
         LazyColumn(
             state = listState,
+            flingBehavior = MochiScrollDefaults.flingBehavior(),
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),

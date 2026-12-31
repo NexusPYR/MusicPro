@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -47,7 +48,6 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nexuspyr.musicpro.data.model.Song
 import com.nexuspyr.musicpro.data.model.ThemeMode
-import com.nexuspyr.musicpro.ui.glass.AgslAmbientBackdrop
 import com.nexuspyr.musicpro.ui.glass.blurSubtreeWhen
 import com.nexuspyr.musicpro.ui.screen.AudioQualitySheet
 import com.nexuspyr.musicpro.ui.screen.CommentsOverlaySheet
@@ -62,11 +62,15 @@ import com.nexuspyr.musicpro.ui.screen.ScanOptionsDialog
 import com.nexuspyr.musicpro.ui.screen.SettingsOverlaySheet
 import com.nexuspyr.musicpro.ui.screen.SongDetailsDialog
 import com.nexuspyr.musicpro.ui.screen.SongOptionsBottomSheet
+import com.nexuspyr.musicpro.ui.theme.LocalGlassPalette
 import com.nexuspyr.musicpro.ui.theme.MusicProTheme
 import com.nexuspyr.musicpro.ui.theme.ThemeRevealHost
 import com.nexuspyr.musicpro.ui.theme.rememberThemeRevealController
 import com.nexuspyr.musicpro.ui.theme.resolvesToDark
 import com.nexuspyr.musicpro.ui.viewmodel.LibraryViewModel
+import ui.feice.mochi.effect.glass.LocalMochiBackdrop
+import ui.feice.mochi.effect.glass.mochiBackdropSource
+import ui.feice.mochi.effect.glass.rememberMochiBackdrop
 
 class MainActivity : ComponentActivity() {
 
@@ -291,13 +295,10 @@ private fun MusicProRoot(
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        AgslAmbientBackdrop(
-            modifier = Modifier
-                .fillMaxSize()
-                .blurSubtreeWhen(active = showFullPlayer),
-        )
+    val palette = LocalGlassPalette.current
+    val sceneBackdrop = rememberMochiBackdrop(background = palette.bgBottom)
 
+    Box(modifier = Modifier.fillMaxSize()) {
         LibraryScreen(
             activeTab = activeTab,
             onTabChange = { activeTab = it },
@@ -345,7 +346,9 @@ private fun MusicProRoot(
             onOpenCloudPlaylist = { viewModel.openCloudPlaylist(it) },
             onCloseCloudCollection = { viewModel.closeCloudCollection() },
             onPlayCloudTrack = { track, list -> viewModel.playCloudTrack(track, list) },
-            modifier = Modifier.blurSubtreeWhen(active = showFullPlayer),
+            modifier = Modifier
+                .mochiBackdropSource(sceneBackdrop)
+                .blurSubtreeWhen(active = showFullPlayer),
         )
 
         AnimatedVisibility(
@@ -384,96 +387,98 @@ private fun MusicProRoot(
             )
         }
 
-        // In-composition Settings sheet: scrim fades in place while only the sheet card slides up
-        AnimatedVisibility(
-            visible = showSettingsSheet,
-            enter = fadeIn(tween(200)),
-            exit = fadeOut(tween(180)),
-        ) {
-            SettingsOverlaySheet(
-                settings = state.settings,
-                lastScan = state.lastScanSummary,
-                neteaseAccount = cloudState.account,
-                onThemeChange = onAnimatedThemeChange,
-                onPauseOnUnplugChange = { viewModel.setPauseOnUnplug(it) },
-                onAutoResumeChange = { viewModel.setAutoResumeOnFocus(it) },
-                onExcludeRecordingsChange = { viewModel.setExcludeRecordings(it) },
-                onQualityClick = {
-                    showSettingsSheet = false
-                    showQualitySheet = true
-                },
-                onFloatingLyricsClick = {
-                    showSettingsSheet = false
-                    showFloatingLyricsSheet = true
-                },
-                onNeteaseLoginClick = {
-                    showSettingsSheet = false
-                    activeTab = HomeTab.CLOUD
-                    onLaunchNeteaseLogin()
-                },
-                onNeteaseLogoutClick = {
-                    showSettingsSheet = false
-                    viewModel.logoutNetease()
-                },
-                onDismiss = { showSettingsSheet = false },
-                cardModifier = Modifier.animateEnterExit(
-                    enter = slideInVertically(tween(260)) { it },
-                    exit = slideOutVertically(tween(200)) { it },
-                ),
-            )
-        }
+        // Overlay sheets sit outside sceneBackdrop so their Mochi Thick Liquid Glass refracts the scene cleanly
+        CompositionLocalProvider(LocalMochiBackdrop provides sceneBackdrop) {
+            AnimatedVisibility(
+                visible = showSettingsSheet,
+                enter = fadeIn(tween(200)),
+                exit = fadeOut(tween(180)),
+            ) {
+                SettingsOverlaySheet(
+                    settings = state.settings,
+                    lastScan = state.lastScanSummary,
+                    neteaseAccount = cloudState.account,
+                    onThemeChange = onAnimatedThemeChange,
+                    onPauseOnUnplugChange = { viewModel.setPauseOnUnplug(it) },
+                    onAutoResumeChange = { viewModel.setAutoResumeOnFocus(it) },
+                    onExcludeRecordingsChange = { viewModel.setExcludeRecordings(it) },
+                    onQualityClick = {
+                        showSettingsSheet = false
+                        showQualitySheet = true
+                    },
+                    onFloatingLyricsClick = {
+                        showSettingsSheet = false
+                        showFloatingLyricsSheet = true
+                    },
+                    onNeteaseLoginClick = {
+                        showSettingsSheet = false
+                        activeTab = HomeTab.CLOUD
+                        onLaunchNeteaseLogin()
+                    },
+                    onNeteaseLogoutClick = {
+                        showSettingsSheet = false
+                        viewModel.logoutNetease()
+                    },
+                    onDismiss = { showSettingsSheet = false },
+                    cardModifier = Modifier.animateEnterExit(
+                        enter = slideInVertically(tween(260)) { it },
+                        exit = slideOutVertically(tween(200)) { it },
+                    ),
+                )
+            }
 
-        AnimatedVisibility(
-            visible = showQualitySheet,
-            enter = fadeIn(tween(200)),
-            exit = fadeOut(tween(180)),
-        ) {
-            AudioQualitySheet(
-                selectedQuality = state.settings.neteaseQuality,
-                onSelectQuality = { viewModel.setNeteaseQuality(it) },
-                onDismiss = { showQualitySheet = false },
-                cardModifier = Modifier.animateEnterExit(
-                    enter = slideInVertically(tween(260)) { it },
-                    exit = slideOutVertically(tween(200)) { it },
-                ),
-            )
-        }
+            AnimatedVisibility(
+                visible = showQualitySheet,
+                enter = fadeIn(tween(200)),
+                exit = fadeOut(tween(180)),
+            ) {
+                AudioQualitySheet(
+                    selectedQuality = state.settings.neteaseQuality,
+                    onSelectQuality = { viewModel.setNeteaseQuality(it) },
+                    onDismiss = { showQualitySheet = false },
+                    cardModifier = Modifier.animateEnterExit(
+                        enter = slideInVertically(tween(260)) { it },
+                        exit = slideOutVertically(tween(200)) { it },
+                    ),
+                )
+            }
 
-        AnimatedVisibility(
-            visible = showCommentsSheet,
-            enter = fadeIn(tween(200)),
-            exit = fadeOut(tween(180)),
-        ) {
-            CommentsOverlaySheet(
-                commentsState = commentsState,
-                getCachedRemote = viewModel::getCachedRemoteCover,
-                loadRemote = viewModel::loadRemoteCover,
-                onLoadMore = { viewModel.loadMoreComments() },
-                onDismiss = { showCommentsSheet = false },
-                cardModifier = Modifier.animateEnterExit(
-                    enter = slideInVertically(tween(260)) { it },
-                    exit = slideOutVertically(tween(200)) { it },
-                ),
-            )
-        }
+            AnimatedVisibility(
+                visible = showCommentsSheet,
+                enter = fadeIn(tween(200)),
+                exit = fadeOut(tween(180)),
+            ) {
+                CommentsOverlaySheet(
+                    commentsState = commentsState,
+                    getCachedRemote = viewModel::getCachedRemoteCover,
+                    loadRemote = viewModel::loadRemoteCover,
+                    onLoadMore = { viewModel.loadMoreComments() },
+                    onDismiss = { showCommentsSheet = false },
+                    cardModifier = Modifier.animateEnterExit(
+                        enter = slideInVertically(tween(260)) { it },
+                        exit = slideOutVertically(tween(200)) { it },
+                    ),
+                )
+            }
 
-        AnimatedVisibility(
-            visible = showFloatingLyricsSheet,
-            enter = fadeIn(tween(200)),
-            exit = fadeOut(tween(180)),
-        ) {
-            FloatingLyricsSettingsSheet(
-                config = state.settings.floatingLyrics,
-                detectedStatusBarHeightDp = detectedStatusBarHeightDp,
-                hasOverlayPermission = hasOverlayPermission,
-                onRequestOverlayPermission = onRequestOverlayPermission,
-                onConfigChange = { viewModel.updateFloatingLyrics(it) },
-                onDismiss = { showFloatingLyricsSheet = false },
-                cardModifier = Modifier.animateEnterExit(
-                    enter = slideInVertically(tween(260)) { it },
-                    exit = slideOutVertically(tween(200)) { it },
-                ),
-            )
+            AnimatedVisibility(
+                visible = showFloatingLyricsSheet,
+                enter = fadeIn(tween(200)),
+                exit = fadeOut(tween(180)),
+            ) {
+                FloatingLyricsSettingsSheet(
+                    config = state.settings.floatingLyrics,
+                    detectedStatusBarHeightDp = detectedStatusBarHeightDp,
+                    hasOverlayPermission = hasOverlayPermission,
+                    onRequestOverlayPermission = onRequestOverlayPermission,
+                    onConfigChange = { viewModel.updateFloatingLyrics(it) },
+                    onDismiss = { showFloatingLyricsSheet = false },
+                    cardModifier = Modifier.animateEnterExit(
+                        enter = slideInVertically(tween(260)) { it },
+                        exit = slideOutVertically(tween(200)) { it },
+                    ),
+                )
+            }
         }
 
         SnackbarHost(

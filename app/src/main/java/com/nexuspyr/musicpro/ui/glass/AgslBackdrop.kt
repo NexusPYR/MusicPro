@@ -4,11 +4,12 @@ import android.graphics.RuntimeShader
 import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
@@ -17,12 +18,17 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ShaderBrush
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.nexuspyr.musicpro.ui.theme.LocalGlassPalette
+import ui.feice.mochi.effect.glass.LocalMochiBackdrop
+import ui.feice.mochi.effect.glass.MochiGlassSurface
+import ui.feice.mochi.shape.MochiCapsule
+import ui.feice.mochi.shape.MochiRoundedRectangle
+import ui.feice.mochi.theme.MochiGlass
+import ui.feice.mochi.theme.MochiGlassDefaults
 
 private const val AMBIENT_MESH_AGSL = """
     uniform float2 iResolution;
@@ -43,7 +49,7 @@ private const val AMBIENT_MESH_AGSL = """
         float3 baseCol = mix(colorTop, colorBottom, smoothstep(0.0, 1.0, uv.y));
         baseCol = mix(baseCol, colorMid, field * 0.65);
 
-        float glow = smoothstep(0.62, 1.0, field) * 0.24;
+        float glow = smoothstep(0.58, 1.0, field) * 0.28;
         float3 finalCol = mix(baseCol, colorAccent, glow);
         return half4(finalCol, 1.0);
     }
@@ -51,8 +57,7 @@ private const val AMBIENT_MESH_AGSL = """
 
 /**
  * Hardware-accelerated AGSL ambient mesh backdrop cached in GPU graphics layer.
- * Uses `drawWithCache` + offscreen compositing with zero per-frame redraws so 120Hz
- * list scrolling gets full GPU bandwidth without dropped frames.
+ * Provides rich color gradients for Mochi Liquid Glass surfaces to refract even when lists are short.
  */
 @Composable
 fun AgslAmbientBackdrop(
@@ -86,29 +91,51 @@ fun AgslAmbientBackdrop(
 }
 
 /**
- * Lightweight translucent glass card with cached border brush.
+ * Real iOS 26 / Mochi Compose optical Liquid Glass surface when a sibling [LocalMochiBackdrop]
+ * is active (Android 13+ AGSL refraction, 13-tap blur pyramid, G2 continuous corners, press halo),
+ * with a crisp translucent G2 fallback when rendered inside a backdrop source.
  */
 @Composable
 fun GlassSurface(
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(22.dp),
+    cornerRadius: Dp? = 22.dp,
+    material: MochiGlass = MochiGlassDefaults.Regular,
+    interactionSource: InteractionSource? = null,
+    useLiveLiquidGlass: Boolean = true,
     elevated: Boolean = false,
     backgroundColor: Color? = null,
+    contentAlignment: Alignment = Alignment.Center,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    val palette = LocalGlassPalette.current
-    val fill = backgroundColor ?: if (elevated) palette.surfaceElevated else palette.surface
-    val borderBrush = remember(palette.borderTop, palette.borderBottom) {
-        Brush.verticalGradient(colors = listOf(palette.borderTop, palette.borderBottom))
+    val backdrop = LocalMochiBackdrop.current
+    if (useLiveLiquidGlass && backdrop != null) {
+        MochiGlassSurface(
+            modifier = modifier,
+            material = material,
+            backdrop = backdrop,
+            cornerRadius = cornerRadius,
+            interactionSource = interactionSource,
+            contentAlignment = contentAlignment,
+            content = content,
+        )
+    } else {
+        val palette = LocalGlassPalette.current
+        val shape = remember(cornerRadius) {
+            cornerRadius?.let { MochiRoundedRectangle(it) } ?: MochiCapsule
+        }
+        val fill = backgroundColor ?: if (elevated) palette.surfaceElevated else palette.surface
+        val borderBrush = remember(palette.borderTop, palette.borderBottom) {
+            Brush.verticalGradient(colors = listOf(palette.borderTop, palette.borderBottom))
+        }
+        Box(
+            modifier = modifier
+                .clip(shape)
+                .background(fill)
+                .border(width = 1.dp, brush = borderBrush, shape = shape),
+            contentAlignment = contentAlignment,
+            content = content,
+        )
     }
-
-    Box(
-        modifier = modifier
-            .clip(shape)
-            .background(fill)
-            .border(width = 1.dp, brush = borderBrush, shape = shape),
-        content = content,
-    )
 }
 
 /**

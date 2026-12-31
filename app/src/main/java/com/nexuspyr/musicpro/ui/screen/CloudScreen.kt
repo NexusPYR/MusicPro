@@ -56,6 +56,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nexuspyr.musicpro.cloud.CloudSearchTab
@@ -68,6 +69,9 @@ import com.nexuspyr.musicpro.ui.glass.GlassSurface
 import com.nexuspyr.musicpro.ui.theme.LocalGlassPalette
 import com.nexuspyr.musicpro.ui.viewmodel.CloudUiState
 import com.nexuspyr.musicpro.util.FormatUtils
+import ui.feice.mochi.effect.elastic.mochiPressDeform
+import ui.feice.mochi.effect.overscroll.MochiScrollDefaults
+import ui.feice.mochi.shape.MochiRoundedRectangle
 
 @Composable
 fun CloudMusicContent(
@@ -75,6 +79,8 @@ fun CloudMusicContent(
     selectedQuality: NeteaseAudioQuality,
     currentCloudSongId: Long?,
     isPlaying: Boolean,
+    topContentPadding: Dp = 0.dp,
+    bottomContentPadding: Dp = 118.dp,
     getCachedRemote: (String, Int) -> ImageBitmap?,
     loadRemote: suspend (String, Int) -> ImageBitmap?,
     onLoginClick: () -> Unit,
@@ -93,27 +99,19 @@ fun CloudMusicContent(
 ) {
     val palette = LocalGlassPalette.current
     val collectionTitle = cloudState.selectedCollectionTitle
+    val fling = MochiScrollDefaults.flingBehavior()
 
     Column(modifier = modifier.fillMaxSize()) {
-        if (cloudState.isLoading) {
-            LinearProgressIndicator(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp),
-                color = palette.accent,
-                trackColor = palette.accentSoft,
-            )
-        }
-
         if (collectionTitle != null) {
             // Unified detail view for Playlist OR Daily Recommend 30
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .padding(top = topContentPadding)
                     .padding(horizontal = 14.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(onClick = onCloseCollection, modifier = Modifier.size(36.dp)) {
+                IconButton(onClick = onCloseCollection, modifier = Modifier.size(36.dp).mochiPressDeform(scale = 0.9f)) {
                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "返回", tint = palette.textPrimary)
                 }
                 Spacer(modifier = Modifier.width(6.dp))
@@ -140,6 +138,7 @@ fun CloudMusicContent(
                             val tracks = cloudState.selectedCollectionTracks
                             onPlayTrack(tracks.first(), tracks)
                         },
+                        modifier = Modifier.mochiPressDeform(scale = 0.94f),
                     ) {
                         Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(2.dp))
@@ -148,9 +147,20 @@ fun CloudMusicContent(
                 }
             }
 
+            if (cloudState.isLoading) {
+                LinearProgressIndicator(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp),
+                    color = palette.accent,
+                    trackColor = palette.accentSoft,
+                )
+            }
+
             LazyColumn(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
-                contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 118.dp),
+                flingBehavior = fling,
+                contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 4.dp, bottom = bottomContentPadding),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 items(
@@ -172,9 +182,19 @@ fun CloudMusicContent(
         } else {
             LazyColumn(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
-                contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 118.dp),
+                flingBehavior = fling,
+                contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = topContentPadding, bottom = bottomContentPadding),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                if (cloudState.isLoading) {
+                    item(key = "cloud_loading") {
+                        LinearProgressIndicator(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp),
+                            color = palette.accent,
+                            trackColor = palette.accentSoft,
+                        )
+                    }
+                }
                 // 1. Search bar (always at top so online search is 1 tap away)
                 item(key = "cloud_search", contentType = "cloud_search") {
                     CloudSearchBox(
@@ -402,7 +422,7 @@ private fun DailyRecommendBanner(
     onClick: () -> Unit,
 ) {
     val palette = LocalGlassPalette.current
-    val shape = remember { RoundedCornerShape(18.dp) }
+    val shape = remember { MochiRoundedRectangle(18.dp) }
     val gradient = remember(palette.accent, palette.surfaceElevated) {
         Brush.horizontalGradient(
             colors = listOf(
@@ -414,6 +434,7 @@ private fun DailyRecommendBanner(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .mochiPressDeform(scale = 0.975f, follow = 3.dp)
             .clip(shape)
             .background(gradient)
             .border(1.dp, palette.accent.copy(alpha = 0.45f), shape)
@@ -464,10 +485,11 @@ private fun RecommendedPlaylistCard(
     onClick: () -> Unit,
 ) {
     val palette = LocalGlassPalette.current
-    val shape = remember { RoundedCornerShape(14.dp) }
+    val shape = remember { MochiRoundedRectangle(16.dp) }
     Column(
         modifier = Modifier
             .width(124.dp)
+            .mochiPressDeform(scale = 0.95f, follow = 2.dp)
             .clip(shape)
             .background(palette.surface)
             .border(0.7.dp, palette.borderTop, shape)
@@ -516,7 +538,8 @@ private fun CloudAccountCard(
 
     GlassSurface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
+        cornerRadius = 18.dp,
+        useLiveLiquidGlass = false,
         elevated = true,
     ) {
         if (account == null) {
@@ -743,12 +766,13 @@ private fun CloudTrackRow(
     onClick: () -> Unit,
 ) {
     val palette = LocalGlassPalette.current
-    val shape = remember { RoundedCornerShape(16.dp) }
+    val shape = remember { MochiRoundedRectangle(16.dp) }
     val rowBg = if (isCurrent) palette.accentSoft.copy(alpha = 0.28f) else palette.surface
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .mochiPressDeform(scale = 0.985f, follow = 2.dp)
             .clip(shape)
             .background(rowBg)
             .border(0.8.dp, palette.borderTop, shape)

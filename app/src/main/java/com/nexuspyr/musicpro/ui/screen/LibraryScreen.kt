@@ -10,24 +10,28 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -58,13 +62,12 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
@@ -81,12 +84,22 @@ import com.nexuspyr.musicpro.data.model.Song
 import com.nexuspyr.musicpro.player.PlaybackProgress
 import com.nexuspyr.musicpro.player.PlaybackUiState
 import com.nexuspyr.musicpro.ui.components.CoverArt
+import com.nexuspyr.musicpro.ui.glass.AgslAmbientBackdrop
 import com.nexuspyr.musicpro.ui.glass.GlassSurface
 import com.nexuspyr.musicpro.ui.theme.LocalGlassPalette
 import com.nexuspyr.musicpro.ui.viewmodel.CloudUiState
 import com.nexuspyr.musicpro.ui.viewmodel.LibraryUiState
 import com.nexuspyr.musicpro.util.FormatUtils
 import kotlinx.coroutines.flow.StateFlow
+import ui.feice.mochi.effect.content.mochiBounce
+import ui.feice.mochi.effect.elastic.mochiPressDeform
+import ui.feice.mochi.effect.glass.LocalMochiBackdrop
+import ui.feice.mochi.effect.glass.mochiBackdropSource
+import ui.feice.mochi.effect.glass.rememberMochiBackdrop
+import ui.feice.mochi.effect.overscroll.MochiScrollDefaults
+import ui.feice.mochi.shape.MochiCapsule
+import ui.feice.mochi.shape.MochiRoundedRectangle
+import ui.feice.mochi.theme.MochiGlassDefaults
 
 enum class HomeTab(val label: String) {
     LOCAL("本地曲库"),
@@ -138,38 +151,22 @@ fun LibraryScreen(
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalGlassPalette.current
+    val contentBackdrop = rememberMochiBackdrop(background = palette.bgBottom)
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val showTabs = !state.isMultiSelectMode && !state.isSearchExpanded
+    val topReserved = statusTop + if (showTabs) 128.dp else 80.dp
+    val bottomReserved = navBottom + if (state.isMultiSelectMode) 24.dp else 108.dp
+    val fling = MochiScrollDefaults.flingBehavior()
 
     Box(modifier = modifier.fillMaxSize()) {
-        Column(
+        // LAYER 1: Backdrop source — background + scrollable lists slide UNDERNEATH floating Liquid Glass bars
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding(),
+                .mochiBackdropSource(contentBackdrop),
         ) {
-            LibraryTopBar(
-                activeTab = activeTab,
-                state = state,
-                cloudAccountName = cloudState.account?.nickname,
-                onScanClick = onScanClick,
-                onSettingsClick = onSettingsClick,
-                onSearchExpand = onSearchExpand,
-                onSearchQueryChange = onSearchQueryChange,
-                onToggleFavoritesFilter = onToggleFavoritesFilter,
-                onEnterMultiSelect = onEnterMultiSelect,
-                onExitMultiSelect = onExitMultiSelect,
-                onToggleSelectAll = onToggleSelectAll,
-                onBatchFavorite = onBatchFavorite,
-                onBatchAddQueue = onBatchAddQueue,
-                onBatchDeleteRequest = onBatchDeleteRequest,
-            )
-
-            if (!state.isMultiSelectMode && !state.isSearchExpanded) {
-                SourceTabRow(
-                    activeTab = activeTab,
-                    onTabChange = onTabChange,
-                    localCount = state.allSongs.size,
-                    isCloudSignedIn = cloudState.account != null,
-                )
-            }
+            AgslAmbientBackdrop(modifier = Modifier.fillMaxSize())
 
             if (activeTab == HomeTab.CLOUD) {
                 CloudMusicContent(
@@ -177,6 +174,8 @@ fun LibraryScreen(
                     selectedQuality = state.settings.neteaseQuality,
                     currentCloudSongId = state.playback.currentCloudSongId,
                     isPlaying = state.playback.isPlaying,
+                    topContentPadding = topReserved,
+                    bottomContentPadding = bottomReserved,
                     getCachedRemote = getCachedRemoteCover,
                     loadRemote = loadRemoteCover,
                     onLoginClick = onCloudLoginClick,
@@ -191,107 +190,130 @@ fun LibraryScreen(
                     onOpenPlaylist = onOpenCloudPlaylist,
                     onCloseCollection = onCloseCloudCollection,
                     onPlayTrack = onPlayCloudTrack,
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else if (state.visibleSongs.isEmpty()) {
+                EmptyLibraryView(
+                    isFiltered = state.searchQuery.isNotBlank() || state.showFavoritesOnly,
+                    isScanning = state.isScanning,
+                    onScanClick = onScanClick,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(top = topReserved, bottom = bottomReserved),
                 )
             } else {
-                if (state.isScanning) {
-                    LinearProgressIndicator(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 20.dp),
-                        color = palette.accent,
-                        trackColor = palette.accentSoft,
-                    )
-                }
-
-                if (state.visibleSongs.isEmpty()) {
-                    EmptyLibraryView(
-                        isFiltered = state.searchQuery.isNotBlank() || state.showFavoritesOnly,
-                        isScanning = state.isScanning,
-                        onScanClick = onScanClick,
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth(),
-                    )
-                } else {
-                    LazyColumn(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth(),
-                        contentPadding = PaddingValues(
-                            start = 14.dp,
-                            end = 14.dp,
-                            top = 6.dp,
-                            bottom = if (state.isMultiSelectMode) 28.dp else 116.dp,
-                        ),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        items(
-                            items = state.visibleSongs,
-                            key = { it.id },
-                            contentType = { "local_song" },
-                        ) { song ->
-                            SongListItem(
-                                song = song,
-                                isCurrent = state.playback.currentSongId == song.id,
-                                isPlaying = state.playback.currentSongId == song.id && state.playback.isPlaying,
-                                isMultiSelect = state.isMultiSelectMode,
-                                isSelected = song.id in state.selectedIds,
-                                getCachedCover = getCachedLocalCover,
-                                loadCover = loadLocalCover,
-                                onClick = {
-                                    if (state.isMultiSelectMode) {
-                                        onToggleSongSelect(song.id)
-                                    } else {
-                                        onSongClick(song)
-                                    }
-                                },
-                                onLongClick = {
-                                    if (state.isMultiSelectMode) {
-                                        onToggleSongSelect(song.id)
-                                    } else {
-                                        onSongOptionsClick(song)
-                                    }
-                                },
-                                onFavoriteClick = { onToggleSongFavorite(song) },
-                                onMoreClick = { onSongOptionsClick(song) },
-                            )
-                        }
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    flingBehavior = fling,
+                    contentPadding = PaddingValues(
+                        start = 14.dp,
+                        end = 14.dp,
+                        top = topReserved,
+                        bottom = bottomReserved,
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(
+                        items = state.visibleSongs,
+                        key = { it.id },
+                        contentType = { "local_song" },
+                    ) { song ->
+                        SongListItem(
+                            song = song,
+                            isCurrent = state.playback.currentSongId == song.id,
+                            isPlaying = state.playback.currentSongId == song.id && state.playback.isPlaying,
+                            isMultiSelect = state.isMultiSelectMode,
+                            isSelected = song.id in state.selectedIds,
+                            getCachedCover = getCachedLocalCover,
+                            loadCover = loadLocalCover,
+                            onClick = {
+                                if (state.isMultiSelectMode) {
+                                    onToggleSongSelect(song.id)
+                                } else {
+                                    onSongClick(song)
+                                }
+                            },
+                            onLongClick = {
+                                if (state.isMultiSelectMode) {
+                                    onToggleSongSelect(song.id)
+                                } else {
+                                    onSongOptionsClick(song)
+                                }
+                            },
+                            onFavoriteClick = { onToggleSongFavorite(song) },
+                            onMoreClick = { onSongOptionsClick(song) },
+                        )
                     }
                 }
             }
         }
 
-        if (!state.isMultiSelectMode) {
-            val bottomScrim = remember(palette.bgBottom) {
-                Brush.verticalGradient(
-                    colors = listOf(
-                        Color.Transparent,
-                        palette.bgBottom.copy(alpha = 0.86f),
-                        palette.bgBottom.copy(alpha = 0.96f),
-                    ),
-                )
-            }
-            Box(
+        // LAYER 2: Floating Liquid Glass siblings — refract Layer 1 in real time via MochiBackdrop
+        CompositionLocalProvider(LocalMochiBackdrop provides contentBackdrop) {
+            Column(
                 modifier = Modifier
-                    .align(Alignment.BottomCenter)
+                    .align(Alignment.TopCenter)
                     .fillMaxWidth()
-                    .background(bottomScrim)
-                    .navigationBarsPadding()
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                    .statusBarsPadding(),
             ) {
-                MiniPlayerPill(
-                    playback = state.playback,
-                    progressFlow = progressFlow,
-                    getCachedLocalCover = getCachedLocalCover,
-                    loadLocalCover = loadLocalCover,
-                    getCachedRemoteCover = getCachedRemoteCover,
-                    loadRemoteCover = loadRemoteCover,
-                    onClick = onMiniPlayerClick,
-                    onTogglePlayPause = onTogglePlayPause,
-                    onSkipNext = onSkipNext,
-                    onOpenQueue = onOpenQueue,
+                LibraryTopBar(
+                    activeTab = activeTab,
+                    state = state,
+                    cloudAccountName = cloudState.account?.nickname,
+                    onScanClick = onScanClick,
+                    onSettingsClick = onSettingsClick,
+                    onSearchExpand = onSearchExpand,
+                    onSearchQueryChange = onSearchQueryChange,
+                    onToggleFavoritesFilter = onToggleFavoritesFilter,
+                    onEnterMultiSelect = onEnterMultiSelect,
+                    onExitMultiSelect = onExitMultiSelect,
+                    onToggleSelectAll = onToggleSelectAll,
+                    onBatchFavorite = onBatchFavorite,
+                    onBatchAddQueue = onBatchAddQueue,
+                    onBatchDeleteRequest = onBatchDeleteRequest,
                 )
+
+                if (showTabs) {
+                    SourceTabRow(
+                        activeTab = activeTab,
+                        onTabChange = onTabChange,
+                        localCount = state.allSongs.size,
+                        isCloudSignedIn = cloudState.account != null,
+                    )
+                }
+
+                if (state.isScanning && activeTab == HomeTab.LOCAL) {
+                    LinearProgressIndicator(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 24.dp, vertical = 2.dp),
+                        color = palette.accent,
+                        trackColor = palette.accentSoft,
+                    )
+                }
+            }
+
+            if (!state.isMultiSelectMode) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                ) {
+                    MiniPlayerPill(
+                        playback = state.playback,
+                        progressFlow = progressFlow,
+                        getCachedLocalCover = getCachedLocalCover,
+                        loadLocalCover = loadLocalCover,
+                        getCachedRemoteCover = getCachedRemoteCover,
+                        loadRemoteCover = loadRemoteCover,
+                        onClick = onMiniPlayerClick,
+                        onTogglePlayPause = onTogglePlayPause,
+                        onSkipNext = onSkipNext,
+                        onOpenQueue = onOpenQueue,
+                    )
+                }
             }
         }
     }
@@ -305,52 +327,62 @@ private fun SourceTabRow(
     isCloudSignedIn: Boolean,
 ) {
     val palette = LocalGlassPalette.current
-    val pillShape = remember { RoundedCornerShape(14.dp) }
-    Row(
+    GlassSurface(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 14.dp)
-            .padding(bottom = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+            .padding(bottom = 4.dp),
+        cornerRadius = null, // Full G2 Liquid Glass capsule
+        material = MochiGlassDefaults.Regular,
     ) {
-        HomeTab.entries.forEach { tab ->
-            val selected = tab == activeTab
-            val bg = if (selected) palette.accent else palette.surface
-            val fg = if (selected) {
-                if (palette.isDark) Color(0xFF071320) else Color.White
-            } else {
-                palette.textPrimary
-            }
-            Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(pillShape)
-                    .background(bg)
-                    .border(0.8.dp, if (selected) Color.Transparent else palette.borderTop, pillShape)
-                    .clickable { onTabChange(tab) }
-                    .padding(vertical = 8.dp, horizontal = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center,
-            ) {
-                Icon(
-                    imageVector = if (tab == HomeTab.LOCAL) Icons.Rounded.LibraryMusic else Icons.Rounded.CloudQueue,
-                    contentDescription = null,
-                    tint = fg,
-                    modifier = Modifier.size(16.dp),
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = when (tab) {
-                        HomeTab.LOCAL -> "本地曲库 ($localCount)"
-                        HomeTab.CLOUD -> if (isCloudSignedIn) "网易云 · 已登录" else "网易云音乐"
-                    },
-                    color = fg,
-                    fontSize = 13.sp,
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
-                )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            HomeTab.entries.forEach { tab ->
+                val selected = tab == activeTab
+                val interaction = remember { MutableInteractionSource() }
+                val bg = if (selected) palette.accent else Color.Transparent
+                val fg = if (selected) {
+                    if (palette.isDark) Color(0xFF071320) else Color.White
+                } else {
+                    palette.textPrimary
+                }
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .mochiPressDeform(scale = 0.96f, follow = 2.dp)
+                        .clip(MochiCapsule)
+                        .background(bg)
+                        .clickable(interactionSource = interaction, indication = null) { onTabChange(tab) }
+                        .padding(vertical = 8.dp, horizontal = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    Icon(
+                        imageVector = if (tab == HomeTab.LOCAL) Icons.Rounded.LibraryMusic else Icons.Rounded.CloudQueue,
+                        contentDescription = null,
+                        tint = fg,
+                        modifier = Modifier
+                            .size(16.dp)
+                            .mochiBounce(trigger = if (selected) activeTab else null),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = when (tab) {
+                            HomeTab.LOCAL -> "本地曲库 ($localCount)"
+                            HomeTab.CLOUD -> if (isCloudSignedIn) "网易云 · 已登录" else "网易云音乐"
+                        },
+                        color = fg,
+                        fontSize = 13.sp,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
     }
@@ -384,8 +416,8 @@ private fun LibraryTopBar(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 14.dp, vertical = 8.dp),
-        shape = RoundedCornerShape(22.dp),
-        elevated = true,
+        cornerRadius = 24.dp,
+        material = MochiGlassDefaults.Regular,
     ) {
         AnimatedContent(
             targetState = modeKey,
@@ -504,25 +536,42 @@ private fun LibraryTopBar(
                             )
                         }
                         if (activeTab == HomeTab.LOCAL) {
-                            IconButton(onClick = { onSearchExpand(true) }, modifier = Modifier.size(36.dp)) {
+                            IconButton(
+                                onClick = { onSearchExpand(true) },
+                                modifier = Modifier.size(36.dp).mochiPressDeform(scale = 0.90f, follow = 2.dp),
+                            ) {
                                 Icon(Icons.Rounded.Search, contentDescription = "搜索", tint = palette.textPrimary, modifier = Modifier.size(21.dp))
                             }
-                            IconButton(onClick = onToggleFavoritesFilter, modifier = Modifier.size(36.dp)) {
+                            IconButton(
+                                onClick = onToggleFavoritesFilter,
+                                modifier = Modifier.size(36.dp).mochiPressDeform(scale = 0.90f, follow = 2.dp),
+                            ) {
                                 Icon(
                                     imageVector = if (state.showFavoritesOnly) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                                     contentDescription = "收藏筛选",
                                     tint = if (state.showFavoritesOnly) palette.danger else palette.textPrimary,
-                                    modifier = Modifier.size(21.dp),
+                                    modifier = Modifier
+                                        .size(21.dp)
+                                        .mochiBounce(trigger = state.showFavoritesOnly),
                                 )
                             }
-                            IconButton(onClick = onScanClick, modifier = Modifier.size(36.dp)) {
+                            IconButton(
+                                onClick = onScanClick,
+                                modifier = Modifier.size(36.dp).mochiPressDeform(scale = 0.90f, follow = 2.dp),
+                            ) {
                                 Icon(Icons.Rounded.FolderOpen, contentDescription = "扫描本地音乐", tint = palette.textPrimary, modifier = Modifier.size(21.dp))
                             }
-                            IconButton(onClick = onEnterMultiSelect, modifier = Modifier.size(36.dp)) {
+                            IconButton(
+                                onClick = onEnterMultiSelect,
+                                modifier = Modifier.size(36.dp).mochiPressDeform(scale = 0.90f, follow = 2.dp),
+                            ) {
                                 Icon(Icons.Rounded.Checklist, contentDescription = "批量管理", tint = palette.textPrimary, modifier = Modifier.size(21.dp))
                             }
                         }
-                        IconButton(onClick = onSettingsClick, modifier = Modifier.size(36.dp)) {
+                        IconButton(
+                            onClick = onSettingsClick,
+                            modifier = Modifier.size(36.dp).mochiPressDeform(scale = 0.90f, follow = 2.dp),
+                        ) {
                             Icon(Icons.Rounded.Settings, contentDescription = "设置", tint = palette.textPrimary, modifier = Modifier.size(21.dp))
                         }
                     }
@@ -548,10 +597,10 @@ private fun SongListItem(
     onMoreClick: () -> Unit,
 ) {
     val palette = LocalGlassPalette.current
-    val shape = remember { RoundedCornerShape(16.dp) }
+    val shape = remember { MochiRoundedRectangle(18.dp) }
     val rowBg = when {
         isSelected -> palette.accentSoft
-        isCurrent -> palette.accentSoft.copy(alpha = 0.24f)
+        isCurrent -> palette.accentSoft.copy(alpha = 0.28f)
         else -> palette.surface
     }
     val subtitle = remember(song.artist, song.durationMs, isPlaying) {
@@ -568,6 +617,7 @@ private fun SongListItem(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .mochiPressDeform(scale = 0.985f, follow = 2.dp)
             .clip(shape)
             .background(rowBg)
             .border(0.8.dp, palette.borderTop, shape)
@@ -592,7 +642,7 @@ private fun SongListItem(
             getCachedCover = getCachedCover,
             loadCover = loadCover,
             modifier = Modifier.size(46.dp),
-            shape = RoundedCornerShape(11.dp),
+            shape = MochiRoundedRectangle(12.dp),
             targetPx = 160,
             iconSize = 21.dp,
         )
@@ -624,7 +674,9 @@ private fun SongListItem(
                     imageVector = if (song.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                     contentDescription = "收藏",
                     tint = if (song.isFavorite) palette.danger else palette.textSecondary,
-                    modifier = Modifier.size(19.dp),
+                    modifier = Modifier
+                        .size(19.dp)
+                        .mochiBounce(trigger = song.isFavorite),
                 )
             }
             IconButton(onClick = onMoreClick, modifier = Modifier.size(36.dp)) {
@@ -681,7 +733,8 @@ private fun EmptyLibraryView(
                     Button(
                         onClick = onScanClick,
                         colors = ButtonDefaults.buttonColors(containerColor = palette.accent),
-                        shape = RoundedCornerShape(20.dp),
+                        shape = MochiCapsule,
+                        modifier = Modifier.mochiPressDeform(),
                     ) {
                         Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
@@ -708,16 +761,16 @@ private fun MiniPlayerPill(
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalGlassPalette.current
+    val pillInteraction = remember { MutableInteractionSource() }
 
     GlassSurface(
         modifier = modifier
             .fillMaxWidth()
-            .shadow(elevation = 10.dp, shape = RoundedCornerShape(28.dp), clip = false)
-            .clip(RoundedCornerShape(28.dp))
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(28.dp),
-        elevated = true,
-        backgroundColor = palette.miniPlayerSurface,
+            .mochiPressDeform(scale = 0.975f, follow = 3.dp)
+            .clickable(interactionSource = pillInteraction, indication = null, onClick = onClick),
+        cornerRadius = null, // Full iOS 26 G2 Liquid Glass capsule
+        material = MochiGlassDefaults.Regular,
+        interactionSource = pillInteraction,
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(
@@ -764,6 +817,7 @@ private fun MiniPlayerPill(
                     onClick = onTogglePlayPause,
                     modifier = Modifier
                         .size(40.dp)
+                        .mochiPressDeform(scale = 0.88f, follow = 2.dp)
                         .clip(CircleShape)
                         .background(palette.accentSoft),
                 ) {
@@ -771,17 +825,23 @@ private fun MiniPlayerPill(
                         imageVector = if (playback.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                         contentDescription = "播放或暂停",
                         tint = palette.accent,
+                        modifier = Modifier.mochiBounce(trigger = playback.isPlaying),
                     )
                 }
-                IconButton(onClick = onSkipNext) {
+                IconButton(
+                    onClick = onSkipNext,
+                    modifier = Modifier.mochiPressDeform(scale = 0.88f, follow = 2.dp),
+                ) {
                     Icon(Icons.Rounded.SkipNext, contentDescription = "下一首", tint = palette.textPrimary)
                 }
-                IconButton(onClick = onOpenQueue) {
+                IconButton(
+                    onClick = onOpenQueue,
+                    modifier = Modifier.mochiPressDeform(scale = 0.88f, follow = 2.dp),
+                ) {
                     Icon(Icons.AutoMirrored.Rounded.QueueMusic, contentDescription = "播放队列", tint = palette.textPrimary)
                 }
             }
 
-            // Isolated 250ms progress scope — only this 2dp bar recomposes on playback ticks
             MiniProgressLine(progressFlow = progressFlow)
         }
     }
@@ -797,6 +857,7 @@ private fun MiniProgressLine(progressFlow: StateFlow<PlaybackProgress>) {
             progress = { ratio },
             modifier = Modifier
                 .fillMaxWidth()
+                .padding(horizontal = 24.dp)
                 .height(2.dp),
             color = palette.accent,
             trackColor = palette.borderBottom,
