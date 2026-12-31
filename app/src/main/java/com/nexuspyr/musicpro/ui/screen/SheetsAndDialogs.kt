@@ -19,8 +19,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.Check
@@ -59,6 +61,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -79,9 +82,13 @@ import com.nexuspyr.musicpro.data.model.ThemeMode
 import com.nexuspyr.musicpro.player.QueueEntry
 import com.nexuspyr.musicpro.ui.components.CoverArt
 import com.nexuspyr.musicpro.ui.glass.GlassSurface
+import com.nexuspyr.musicpro.ui.glass.liquidGlassCard
+import com.nexuspyr.musicpro.ui.glass.rememberGlassSegmentedColors
 import com.nexuspyr.musicpro.ui.theme.LocalGlassPalette
 import com.nexuspyr.musicpro.ui.viewmodel.CommentsUiState
 import com.nexuspyr.musicpro.util.FormatUtils
+import kotlinx.collections.immutable.persistentListOf
+import ui.feice.mochi.basic.MochiSegmentedControl
 import ui.feice.mochi.basic.MochiSlider
 import ui.feice.mochi.basic.MochiSwitch
 import ui.feice.mochi.effect.elastic.mochiPressDeform
@@ -236,6 +243,7 @@ fun SettingsOverlaySheet(
     lastScan: ScanSummary?,
     neteaseAccount: NeteaseAccount?,
     onThemeChange: (ThemeMode, Offset) -> Unit,
+    onGlassIntensityChange: (Float) -> Unit,
     onPauseOnUnplugChange: (Boolean) -> Unit,
     onAutoResumeChange: (Boolean) -> Unit,
     onExcludeRecordingsChange: (Boolean) -> Unit,
@@ -247,9 +255,17 @@ fun SettingsOverlaySheet(
     cardModifier: Modifier = Modifier,
 ) {
     val palette = LocalGlassPalette.current
-    val sheetShape = remember { RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp) }
     val scrimInteraction = remember { MutableInteractionSource() }
     val cardInteraction = remember { MutableInteractionSource() }
+    val themeLabels = remember { persistentListOf("跟随系统", "浅色模式", "深色模式") }
+    val themeSegBoundsRef = remember { object { var rect: Rect? = null } }
+    val intensityPct = (settings.glassIntensity.coerceIn(0f, 1f) * 100f).toInt()
+    val intensityLabel = when {
+        settings.glassIntensity <= 0.08f -> "省电关闭 · $intensityPct%"
+        settings.glassIntensity < 0.45f -> "柔和磨砂 · $intensityPct%"
+        settings.glassIntensity < 0.76f -> "均衡折射 · $intensityPct%"
+        else -> "通透强折射 · $intensityPct%"
+    }
 
     Box(
         modifier = Modifier
@@ -261,6 +277,7 @@ fun SettingsOverlaySheet(
         GlassSurface(
             modifier = cardModifier
                 .fillMaxWidth()
+                .heightIn(max = 650.dp)
                 .padding(horizontal = 10.dp)
                 .navigationBarsPadding()
                 .padding(bottom = 10.dp)
@@ -271,6 +288,7 @@ fun SettingsOverlaySheet(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp, vertical = 14.dp)
                     .padding(bottom = 6.dp),
             ) {
@@ -304,20 +322,89 @@ fun SettingsOverlaySheet(
 
             Text("外观主题（点击体验圆形波纹过渡）", color = palette.textSecondary, fontSize = 12.sp)
             Spacer(modifier = Modifier.height(8.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onGloballyPositioned { themeSegBoundsRef.rect = it.boundsInRoot() }
+                    .liquidGlassCard(cornerRadius = null),
+            ) {
+                MochiSegmentedControl(
+                    selectedIndex = ThemeMode.entries.indexOf(settings.themeMode).coerceAtLeast(0),
+                    onSelect = { index ->
+                        val mode = ThemeMode.entries.getOrNull(index) ?: return@MochiSegmentedControl
+                        val rect = themeSegBoundsRef.rect
+                        val origin = if (rect != null) {
+                            Offset(
+                                x = rect.left + rect.width * (index + 0.5f) / ThemeMode.entries.size,
+                                y = rect.center.y,
+                            )
+                        } else {
+                            Offset.Unspecified
+                        }
+                        onThemeChange(mode, origin)
+                    },
+                    items = themeLabels,
+                    colors = rememberGlassSegmentedColors(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(3.dp),
+                )
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // Global Liquid Glass Intensity Slider + Quick Presets
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("液态玻璃强度", color = palette.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                Text(
+                    text = intensityLabel,
+                    color = palette.accent,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+            MochiSlider(
+                value = settings.glassIntensity.coerceIn(0f, 1f),
+                onValueChange = onGlassIntensityChange,
+                valueRange = 0f..1f,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 4.dp),
+            )
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                ThemeMode.entries.forEach { mode ->
-                    var chipCenter by remember { mutableStateOf(Offset.Unspecified) }
-                    FilterChip(
-                        selected = settings.themeMode == mode,
-                        onClick = { onThemeChange(mode, chipCenter) },
-                        label = { Text(mode.label, fontSize = 13.sp) },
-                        modifier = Modifier.onGloballyPositioned { coords ->
-                            chipCenter = coords.boundsInRoot().center
-                        },
+                val presets = remember {
+                    listOf(
+                        "省电" to 0f,
+                        "柔和" to 0.35f,
+                        "均衡" to 0.72f,
+                        "极致" to 1.0f,
                     )
+                }
+                presets.forEach { (label, value) ->
+                    val active = kotlin.math.abs(settings.glassIntensity - value) < 0.08f
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .mochiPressDeform(scale = 0.94f)
+                            .liquidGlassCard(cornerRadius = null, highlighted = active)
+                            .clickable { onGlassIntensityChange(value) }
+                            .padding(vertical = 6.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = label,
+                            color = if (active) palette.accent else palette.textSecondary,
+                            fontSize = 12.sp,
+                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                        )
+                    }
                 }
             }
 
@@ -697,17 +784,11 @@ fun AudioQualitySheet(
             ) {
                 itemsIndexed(NeteaseAudioQuality.entries, key = { _, q -> q.level }) { _, quality ->
                     val selected = quality == selectedQuality
-                    val itemShape = remember { RoundedCornerShape(14.dp) }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(itemShape)
-                            .background(if (selected) palette.accentSoft else palette.surface)
-                            .border(
-                                width = if (selected) 1.dp else 0.6.dp,
-                                color = if (selected) palette.accent else palette.borderTop,
-                                shape = itemShape,
-                            )
+                            .mochiPressDeform(scale = 0.98f, follow = 2.dp)
+                            .liquidGlassCard(cornerRadius = 16.dp, highlighted = selected)
                             .clickable {
                                 onSelectQuality(quality)
                                 onDismiss()
@@ -1212,24 +1293,32 @@ fun FloatingLyricsSettingsSheet(
                     Column(modifier = Modifier.padding(top = 4.dp)) {
                         Text("状态栏快捷位置（避开前置挖孔）", color = palette.textSecondary, fontSize = 12.sp)
                         Spacer(modifier = Modifier.height(6.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        val posLabels = remember { persistentListOf("状态栏靠左", "状态栏居中", "状态栏靠右") }
+                        val posIndex = when {
+                            config.offsetXDp <= -60 -> 0
+                            config.offsetXDp >= 60 -> 2
+                            else -> 1
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .liquidGlassCard(cornerRadius = null),
                         ) {
-                            FilterChip(
-                                selected = config.offsetXDp <= -60 && config.offsetYDp == 0,
-                                onClick = { onConfigChange(config.copy(offsetXDp = -95, offsetYDp = 0)) },
-                                label = { Text("状态栏靠左", fontSize = 12.sp) },
-                            )
-                            FilterChip(
-                                selected = config.offsetXDp in -59..59 && config.offsetYDp == 0,
-                                onClick = { onConfigChange(config.copy(offsetXDp = 0, offsetYDp = 0)) },
-                                label = { Text("状态栏居中", fontSize = 12.sp) },
-                            )
-                            FilterChip(
-                                selected = config.offsetXDp >= 60 && config.offsetYDp == 0,
-                                onClick = { onConfigChange(config.copy(offsetXDp = 95, offsetYDp = 0)) },
-                                label = { Text("状态栏靠右", fontSize = 12.sp) },
+                            MochiSegmentedControl(
+                                selectedIndex = posIndex,
+                                onSelect = { idx ->
+                                    val x = when (idx) {
+                                        0 -> -95
+                                        2 -> 95
+                                        else -> 0
+                                    }
+                                    onConfigChange(config.copy(offsetXDp = x, offsetYDp = 0))
+                                },
+                                items = posLabels,
+                                colors = rememberGlassSegmentedColors(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(3.dp),
                             )
                         }
                     }

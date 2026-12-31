@@ -11,18 +11,21 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.nexuspyr.musicpro.ui.theme.LocalGlassIntensity
 import com.nexuspyr.musicpro.ui.theme.LocalGlassPalette
+import ui.feice.mochi.basic.MochiSegmentedColors
+import ui.feice.mochi.basic.MochiSegmentedDefaults
 import ui.feice.mochi.effect.glass.LocalMochiBackdrop
 import ui.feice.mochi.effect.glass.MochiGlassSurface
 import ui.feice.mochi.shape.MochiCapsule
@@ -56,8 +59,8 @@ private const val AMBIENT_MESH_AGSL = """
 """
 
 /**
- * Hardware-accelerated AGSL ambient mesh backdrop cached in GPU graphics layer.
- * Provides rich color gradients for Mochi Liquid Glass surfaces to refract even when lists are short.
+ * Hardware-accelerated AGSL ambient mesh backdrop without redundant Offscreen layer allocation.
+ * Provides rich gradients for Mochi Liquid Glass surfaces to refract at minimal GPU cost.
  */
 @Composable
 fun AgslAmbientBackdrop(
@@ -67,20 +70,18 @@ fun AgslAmbientBackdrop(
 
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         Box(
-            modifier = modifier
-                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                .drawWithCache {
-                    val shader = RuntimeShader(AMBIENT_MESH_AGSL)
-                    shader.setFloatUniform("iResolution", size.width, size.height)
-                    shader.setFloatUniform("colorTop", palette.bgTop.red, palette.bgTop.green, palette.bgTop.blue)
-                    shader.setFloatUniform("colorMid", palette.bgMid.red, palette.bgMid.green, palette.bgMid.blue)
-                    shader.setFloatUniform("colorBottom", palette.bgBottom.red, palette.bgBottom.green, palette.bgBottom.blue)
-                    shader.setFloatUniform("colorAccent", palette.accent.red, palette.accent.green, palette.accent.blue)
-                    val brush = ShaderBrush(shader)
-                    onDrawBehind {
-                        drawRect(brush = brush)
-                    }
-                },
+            modifier = modifier.drawWithCache {
+                val shader = RuntimeShader(AMBIENT_MESH_AGSL)
+                shader.setFloatUniform("iResolution", size.width, size.height)
+                shader.setFloatUniform("colorTop", palette.bgTop.red, palette.bgTop.green, palette.bgTop.blue)
+                shader.setFloatUniform("colorMid", palette.bgMid.red, palette.bgMid.green, palette.bgMid.blue)
+                shader.setFloatUniform("colorBottom", palette.bgBottom.red, palette.bgBottom.green, palette.bgBottom.blue)
+                shader.setFloatUniform("colorAccent", palette.accent.red, palette.accent.green, palette.accent.blue)
+                val brush = ShaderBrush(shader)
+                onDrawBehind {
+                    drawRect(brush = brush)
+                }
+            },
         )
     } else {
         val fallbackBrush = remember(palette.bgTop, palette.bgMid, palette.bgBottom) {
@@ -91,9 +92,10 @@ fun AgslAmbientBackdrop(
 }
 
 /**
- * Real iOS 26 / Mochi Compose optical Liquid Glass surface when a sibling [LocalMochiBackdrop]
- * is active. Places [MochiGlassSurface] as a `matchParentSize()` background sibling behind
- * [content] so wrap-content bars & sheets always measure to their exact natural height.
+ * Global optical Liquid Glass surface synchronized with [LocalGlassIntensity]:
+ * - intensity <= 0.08f: zero-shader lightweight frosted glass (power-saving / ultra-fast mode)
+ * - 0.08f < intensity < 0.76f: live MochiGlassSurface optical refraction + balanced translucent veil
+ * - intensity >= 0.76f: Thick optical refraction + crystal-clear glass + vivid specular edge gleam
  */
 @Composable
 fun GlassSurface(
@@ -108,26 +110,62 @@ fun GlassSurface(
     content: @Composable BoxScope.() -> Unit,
 ) {
     val backdrop = LocalMochiBackdrop.current
-    if (useLiveLiquidGlass && backdrop != null) {
+    val palette = LocalGlassPalette.current
+    val intensity = LocalGlassIntensity.current.coerceIn(0f, 1f)
+    val shape = remember(cornerRadius) {
+        cornerRadius?.let { MochiRoundedRectangle(it) } ?: MochiCapsule
+    }
+
+    if (useLiveLiquidGlass && backdrop != null && intensity > 0.08f) {
+        val effectiveMaterial = if (intensity >= 0.76f) MochiGlassDefaults.Thick else material
+        // Higher intensity -> clearer glass with sharper specular rim; lower intensity -> calmer veil
+        val veilAlpha = if (palette.isDark) {
+            (0.42f * (1f - intensity)).coerceIn(0.03f, 0.42f)
+        } else {
+            (0.48f * (1f - intensity)).coerceIn(0.04f, 0.48f)
+        }
+        val veilColor = backgroundColor ?: (if (palette.isDark) palette.sheetSurface else Color.White).copy(alpha = veilAlpha)
+        val topRimAlpha = if (palette.isDark) {
+            (0.16f + 0.42f * intensity).coerceIn(0.16f, 0.62f)
+        } else {
+            (0.45f + 0.50f * intensity).coerceIn(0.45f, 0.96f)
+        }
+        val bottomRimAlpha = if (palette.isDark) 0.08f + 0.14f * intensity else 0.14f + 0.16f * intensity
+        val rimBrush = remember(palette.isDark, topRimAlpha, bottomRimAlpha) {
+            Brush.verticalGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = topRimAlpha),
+                    (if (palette.isDark) Color.White else Color(0xFF1E3A5F)).copy(alpha = bottomRimAlpha),
+                ),
+            )
+        }
+
         Box(
             modifier = modifier,
             contentAlignment = contentAlignment,
         ) {
             MochiGlassSurface(
                 modifier = Modifier.matchParentSize(),
-                material = material,
+                material = effectiveMaterial,
                 backdrop = backdrop,
                 cornerRadius = cornerRadius,
                 interactionSource = interactionSource,
             ) {}
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .clip(shape)
+                    .background(veilColor)
+                    .border(
+                        width = (0.7f + 0.55f * intensity).dp,
+                        brush = rimBrush,
+                        shape = shape,
+                    ),
+            )
             content()
         }
     } else {
-        val palette = LocalGlassPalette.current
-        val shape = remember(cornerRadius) {
-            cornerRadius?.let { MochiRoundedRectangle(it) } ?: MochiCapsule
-        }
-        val fill = backgroundColor ?: if (elevated) palette.surfaceElevated else palette.surface
+        val fill = backgroundColor ?: if (elevated) palette.surfaceElevated else palette.sheetSurface
         val borderBrush = remember(palette.borderTop, palette.borderBottom) {
             Brush.verticalGradient(colors = listOf(palette.borderTop, palette.borderBottom))
         }
@@ -143,8 +181,89 @@ fun GlassSurface(
 }
 
 /**
- * Applies GPU Gaussian blur directly to the underlying scene subtree (API 31+)
- * when a modal player is expanded — safe single-pass RenderEffect.
+ * Unified, lightweight G2 Liquid Glass card surface for high-frequency scrolling lists & controls.
+ * Avoids per-item backdrop shader overhead while matching floating Liquid Glass bars in corners,
+ * translucency, top sheen, and specular rim highlight — and responds live to [LocalGlassIntensity].
+ */
+fun Modifier.liquidGlassCard(
+    cornerRadius: Dp? = 18.dp,
+    highlighted: Boolean = false,
+    selected: Boolean = false,
+    elevated: Boolean = false,
+): Modifier = composed {
+    val palette = LocalGlassPalette.current
+    val intensity = LocalGlassIntensity.current.coerceIn(0f, 1f)
+    val shape = remember(cornerRadius) {
+        cornerRadius?.let { MochiRoundedRectangle(it) } ?: MochiCapsule
+    }
+
+    val baseFill = when {
+        selected -> palette.accentSoft
+        highlighted -> palette.accentSoft.copy(alpha = if (palette.isDark) 0.34f else 0.24f)
+        elevated -> palette.surfaceElevated
+        else -> palette.surface
+    }
+    val topSheen = if (palette.isDark) {
+        Color.White.copy(alpha = (0.04f + 0.08f * intensity).coerceIn(0.03f, 0.14f))
+    } else {
+        Color.White.copy(alpha = (0.20f + 0.25f * intensity).coerceIn(0.18f, 0.48f))
+    }
+    val fillBrush = remember(baseFill, topSheen) {
+        Brush.verticalGradient(colors = listOf(topSheen, Color.Transparent))
+    }
+    val rimBrush = remember(highlighted, selected, palette.accent, palette.borderTop, palette.borderBottom) {
+        if (highlighted || selected) {
+            Brush.verticalGradient(
+                colors = listOf(
+                    palette.accent.copy(alpha = 0.65f),
+                    palette.borderBottom,
+                ),
+            )
+        } else {
+            Brush.verticalGradient(colors = listOf(palette.borderTop, palette.borderBottom))
+        }
+    }
+
+    this
+        .clip(shape)
+        .background(baseFill)
+        .background(fillBrush)
+        .border(
+            width = if (highlighted || selected) 1.dp else (0.75f + 0.35f * intensity).dp,
+            brush = rimBrush,
+            shape = shape,
+        )
+}
+
+/**
+ * Shared transparent-track Liquid Glass palette for every [ui.feice.mochi.basic.MochiSegmentedControl],
+ * letting the enclosing optical [GlassSurface] or [liquidGlassCard] shine through cleanly.
+ */
+@Composable
+fun rememberGlassSegmentedColors(): MochiSegmentedColors {
+    val palette = LocalGlassPalette.current
+    val intensity = LocalGlassIntensity.current.coerceIn(0f, 1f)
+    val thumbColor = if (palette.isDark) {
+        Color.White.copy(alpha = (0.16f + 0.10f * intensity).coerceIn(0.14f, 0.28f))
+    } else {
+        Color.White.copy(alpha = (0.72f + 0.16f * intensity).coerceIn(0.68f, 0.90f))
+    }
+    val shadowColor = if (palette.isDark) {
+        Color.Black.copy(alpha = 0.28f)
+    } else {
+        Color(0xFF1E3A5F).copy(alpha = 0.12f)
+    }
+    return MochiSegmentedDefaults.colors(
+        track = Color.Transparent,
+        thumb = thumbColor,
+        selectedContent = palette.textPrimary,
+        content = palette.textSecondary,
+        shadow = shadowColor,
+    )
+}
+
+/**
+ * Applies GPU Gaussian blur directly to the underlying scene subtree (API 31+) when desired.
  */
 fun Modifier.blurSubtreeWhen(active: Boolean, radius: Dp = 18.dp): Modifier =
     if (active && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {

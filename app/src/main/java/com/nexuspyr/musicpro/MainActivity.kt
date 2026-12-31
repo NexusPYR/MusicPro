@@ -21,12 +21,14 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -34,6 +36,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -45,13 +48,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nexuspyr.musicpro.data.model.Song
 import com.nexuspyr.musicpro.data.model.ThemeMode
-import com.nexuspyr.musicpro.ui.glass.blurSubtreeWhen
+import com.nexuspyr.musicpro.ui.glass.GlassSurface
 import com.nexuspyr.musicpro.ui.screen.AudioQualitySheet
 import com.nexuspyr.musicpro.ui.screen.CommentsOverlaySheet
 import com.nexuspyr.musicpro.ui.screen.ConfirmBatchDeleteDialog
@@ -74,6 +82,7 @@ import ui.feice.mochi.anim.MochiMotionTokens
 import ui.feice.mochi.anim.MochiSprings
 import ui.feice.mochi.effect.glass.LocalMochiBackdrop
 import ui.feice.mochi.effect.glass.rememberMochiBackdrop
+import ui.feice.mochi.shape.MochiRoundedRectangle
 
 private enum class PendingScanAction { NONE, SHOW_DIALOG, FULL_SCAN }
 
@@ -163,6 +172,7 @@ class MainActivity : ComponentActivity() {
             ThemeRevealHost(controller = revealController) {
                 MusicProTheme(
                     themeMode = state.settings.themeMode,
+                    glassIntensity = state.settings.glassIntensity,
                     instantSwitch = revealController.isRevealing,
                 ) {
                     MusicProRoot(
@@ -328,6 +338,22 @@ private fun MusicProRoot(
     // Single non-nested backdrop source shared by all floating Liquid Glass bars & overlay sheets
     val sharedBackdrop = rememberMochiBackdrop(background = palette.bgBottom)
 
+    // Non-state ref for MiniPlayerPill rect + GPU Animatable for MiniPlayer -> FullPlayer card morph
+    val miniPlayerBoundsRef = remember { object { var rect: Rect? = null } }
+    val playerExpand = remember { Animatable(0f) }
+    var showPlayerLayer by remember { mutableStateOf(false) }
+    val playerMorphShape = remember { MochiRoundedRectangle(32.dp) }
+
+    LaunchedEffect(showFullPlayer) {
+        if (showFullPlayer) {
+            showPlayerLayer = true
+            playerExpand.animateTo(1f, MochiSprings.crisp(460))
+        } else if (showPlayerLayer) {
+            playerExpand.animateTo(0f, MochiSprings.smooth(360))
+            showPlayerLayer = false
+        }
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
         LibraryScreen(
             contentBackdrop = sharedBackdrop,
@@ -367,6 +393,7 @@ private fun MusicProRoot(
             onEnterMultiSelectSong = { viewModel.enterMultiSelect(it) },
             onRemoveSong = { viewModel.removeSong(it) },
             onMiniPlayerClick = { showFullPlayer = true },
+            onMiniPlayerBoundsChanged = { miniPlayerBoundsRef.rect = it },
             onTogglePlayPause = { viewModel.togglePlayPause() },
             onSkipNext = { viewModel.skipNextTrack() },
             onOpenQueue = { showQueueSheet = true },
@@ -382,18 +409,27 @@ private fun MusicProRoot(
             onOpenCloudPlaylist = { viewModel.openCloudPlaylist(it) },
             onCloseCloudCollection = { viewModel.closeCloudCollection() },
             onPlayCloudTrack = { track, list -> viewModel.playCloudTrack(track, list) },
-            modifier = Modifier.blurSubtreeWhen(active = showFullPlayer),
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    val p = playerExpand.value.coerceIn(0f, 1f)
+                    if (p > 0.001f) {
+                        val s = lerp(1f, 0.94f, p)
+                        scaleX = s
+                        scaleY = s
+                        alpha = lerp(1f, 0.62f, p)
+                    }
+                },
         )
 
-        AnimatedVisibility(
-            visible = showFullPlayer,
-            enter = slideInVertically(MochiSprings.crisp<IntOffset>(420)) { it } +
-                scaleIn(MochiSprings.crisp(420), initialScale = 0.94f) +
-                fadeIn(MochiMotionTokens.Fade),
-            exit = slideOutVertically(MochiSprings.smooth<IntOffset>(320)) { it } +
-                scaleOut(MochiSprings.smooth(320), targetScale = 0.96f) +
-                fadeOut(MochiMotionTokens.FadeOut),
-        ) {
+        if (showPlayerLayer) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = 0.45f * playerExpand.value.coerceIn(0f, 1f) }
+                    .background(Color.Black),
+            )
+
             val isCurrentLiked = if (state.playback.currentCloudSongId != null) {
                 state.playback.currentCloudSongId in cloudState.likedIds
             } else {
@@ -422,6 +458,25 @@ private fun MusicProRoot(
                 },
                 onOpenQueue = { showQueueSheet = true },
                 onOpenQualitySheet = { showQualitySheet = true },
+                expandProgress = { playerExpand.value },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val p = playerExpand.value.coerceIn(0f, 1f)
+                        val rootW = size.width.coerceAtLeast(1f)
+                        val rootH = size.height.coerceAtLeast(1f)
+                        val origin = miniPlayerBoundsRef.rect
+                            ?: Rect(rootW * 0.04f, rootH * 0.86f, rootW * 0.96f, rootH * 0.95f)
+                        val startScaleX = (origin.width / rootW).coerceIn(0.65f, 1f)
+                        val startScaleY = (origin.height / rootH).coerceIn(0.06f, 0.25f)
+                        scaleX = lerp(startScaleX, 1f, p)
+                        scaleY = lerp(startScaleY, 1f, p)
+                        translationX = lerp(origin.center.x - rootW / 2f, 0f, p)
+                        translationY = lerp(origin.center.y - rootH / 2f, 0f, p)
+                        alpha = (p * 3.0f).coerceIn(0f, 1f)
+                        clip = p < 0.995f
+                        shape = if (p < 0.995f) playerMorphShape else RectangleShape
+                    },
             )
         }
 
@@ -460,6 +515,7 @@ private fun MusicProRoot(
                     lastScan = state.lastScanSummary,
                     neteaseAccount = cloudState.account,
                     onThemeChange = onAnimatedThemeChange,
+                    onGlassIntensityChange = { viewModel.setGlassIntensity(it) },
                     onPauseOnUnplugChange = { viewModel.setPauseOnUnplug(it) },
                     onAutoResumeChange = { viewModel.setAutoResumeOnFocus(it) },
                     onExcludeRecordingsChange = { viewModel.setExcludeRecordings(it) },
@@ -572,14 +628,25 @@ private fun MusicProRoot(
                     cardModifier = Modifier.animateEnterExit(enter = dialogEnter, exit = dialogExit),
                 )
             }
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = if (showFullPlayer) 18.dp else 98.dp),
+            ) { data ->
+                GlassSurface(
+                    cornerRadius = null,
+                    modifier = Modifier.padding(vertical = 4.dp),
+                ) {
+                    Text(
+                        text = data.visuals.message,
+                        color = palette.textPrimary,
+                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+                    )
+                }
+            }
         }
-
-        SnackbarHost(
-            hostState = snackbarHostState,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(bottom = if (showFullPlayer) 16.dp else 96.dp),
-        )
     }
 }

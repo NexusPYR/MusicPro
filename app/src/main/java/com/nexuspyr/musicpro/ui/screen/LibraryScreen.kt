@@ -80,9 +80,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -98,6 +101,8 @@ import com.nexuspyr.musicpro.player.PlaybackUiState
 import com.nexuspyr.musicpro.ui.components.CoverArt
 import com.nexuspyr.musicpro.ui.glass.AgslAmbientBackdrop
 import com.nexuspyr.musicpro.ui.glass.GlassSurface
+import com.nexuspyr.musicpro.ui.glass.liquidGlassCard
+import com.nexuspyr.musicpro.ui.glass.rememberGlassSegmentedColors
 import com.nexuspyr.musicpro.ui.theme.LocalGlassPalette
 import com.nexuspyr.musicpro.ui.viewmodel.CloudUiState
 import com.nexuspyr.musicpro.ui.viewmodel.LibraryUiState
@@ -165,6 +170,7 @@ fun LibraryScreen(
     onEnterMultiSelectSong: (Long) -> Unit,
     onRemoveSong: (Song) -> Unit,
     onMiniPlayerClick: () -> Unit,
+    onMiniPlayerBoundsChanged: (Rect) -> Unit = {},
     onTogglePlayPause: () -> Unit,
     onSkipNext: () -> Unit,
     onOpenQueue: () -> Unit,
@@ -359,6 +365,9 @@ fun LibraryScreen(
                         onTogglePlayPause = onTogglePlayPause,
                         onSkipNext = onSkipNext,
                         onOpenQueue = onOpenQueue,
+                        modifier = Modifier.onGloballyPositioned { coords ->
+                            onMiniPlayerBoundsChanged(coords.boundsInRoot())
+                        },
                     )
                 }
             }
@@ -393,6 +402,7 @@ private fun SourceTabRow(
                 HomeTab.entries.getOrNull(index)?.let(onTabChange)
             },
             items = items,
+            colors = rememberGlassSegmentedColors(),
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(3.dp),
@@ -814,9 +824,7 @@ private fun SongListItem(
         modifier = Modifier
             .fillMaxWidth()
             .mochiPressDeform(scale = 0.985f, follow = 2.dp)
-            .clip(shape)
-            .background(rowBg)
-            .border(0.8.dp, palette.borderTop, shape)
+            .liquidGlassCard(cornerRadius = 18.dp, highlighted = isCurrent, selected = isSelected)
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = {

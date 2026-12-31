@@ -21,6 +21,8 @@ import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import com.nexuspyr.musicpro.data.model.ThemeMode
 import ui.feice.mochi.effect.overscroll.MochiOverscrollFactory
+import ui.feice.mochi.theme.MochiGlassDefaults
+import ui.feice.mochi.theme.MochiMaterials
 import ui.feice.mochi.theme.MochiTheme
 import ui.feice.mochi.theme.animateMochiColorScheme
 import ui.feice.mochi.theme.mochiGlassMaterials
@@ -53,12 +55,12 @@ private val DarkGlassPalette = GlassPalette(
     bgBottom = Color(0xFF0A0F1D),
     accent = Color(0xFF4CC9F0),
     accentSoft = Color(0x334CC9F0),
-    surface = Color(0x33FFFFFF),
-    surfaceElevated = Color(0x401A2847),
-    sheetSurface = Color(0xF2131C30),
-    miniPlayerSurface = Color(0xEB152038),
-    borderTop = Color(0x52FFFFFF),
-    borderBottom = Color(0x18FFFFFF),
+    surface = Color(0x28FFFFFF),
+    surfaceElevated = Color(0x3D1A2847),
+    sheetSurface = Color(0xEB131C30),
+    miniPlayerSurface = Color(0xE0152038),
+    borderTop = Color(0x66FFFFFF),
+    borderBottom = Color(0x1CFFFFFF),
     textPrimary = Color(0xFFF4F7FB),
     textSecondary = Color(0xFFA6B4CC),
     danger = Color(0xFFFF6B6B),
@@ -66,23 +68,24 @@ private val DarkGlassPalette = GlassPalette(
 
 private val LightGlassPalette = GlassPalette(
     isDark = false,
-    bgTop = Color(0xFFEAF2FB),
-    bgMid = Color(0xFFF2F6FC),
-    bgBottom = Color(0xFFDDE9F8),
+    bgTop = Color(0xFFE4EFFC),
+    bgMid = Color(0xFFEEF4FC),
+    bgBottom = Color(0xFFD5E4F7),
     accent = Color(0xFF1E78D6),
     accentSoft = Color(0x261E78D6),
-    surface = Color(0xA6FFFFFF),
-    surfaceElevated = Color(0xCCFFFFFF),
-    sheetSurface = Color(0xF7F7FAFF),
-    miniPlayerSurface = Color(0xF5FFFFFF),
-    borderTop = Color(0xCCFFFFFF),
-    borderBottom = Color(0x331E3A5F),
+    surface = Color(0x94FFFFFF),
+    surfaceElevated = Color(0xB8FFFFFF),
+    sheetSurface = Color(0xF0F7FAFF),
+    miniPlayerSurface = Color(0xEBFFFFFF),
+    borderTop = Color(0xDEFFFFFF),
+    borderBottom = Color(0x301E3A5F),
     textPrimary = Color(0xFF132035),
     textSecondary = Color(0xFF556680),
     danger = Color(0xFFD93F4C),
 )
 
 val LocalGlassPalette = staticCompositionLocalOf { DarkGlassPalette }
+val LocalGlassIntensity = staticCompositionLocalOf { 0.72f }
 
 @Composable
 fun resolveIsDark(themeMode: ThemeMode): Boolean = when (themeMode) {
@@ -94,11 +97,38 @@ fun resolveIsDark(themeMode: ThemeMode): Boolean = when (themeMode) {
 @Composable
 fun MusicProTheme(
     themeMode: ThemeMode,
+    glassIntensity: Float = 0.72f,
     instantSwitch: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val isDark = resolveIsDark(themeMode)
-    val target = if (isDark) DarkGlassPalette else LightGlassPalette
+    val intensity = glassIntensity.coerceIn(0f, 1f)
+    val baseTarget = if (isDark) DarkGlassPalette else LightGlassPalette
+
+    // Dynamically adjust card translucency & specular rim highlight with user's glassIntensity
+    val target = remember(baseTarget, intensity) {
+        val surfaceAlpha = if (baseTarget.isDark) {
+            0.24f - 0.11f * intensity // 0% -> calmer 0.24, 100% -> airy translucent 0.13
+        } else {
+            0.84f - 0.34f * intensity // 0% -> solid frosted 0.84, 100% -> crystal 0.50
+        }
+        val elevatedAlpha = if (baseTarget.isDark) {
+            0.40f - 0.16f * intensity
+        } else {
+            0.92f - 0.28f * intensity
+        }
+        val rimAlpha = if (baseTarget.isDark) {
+            0.18f + 0.34f * intensity
+        } else {
+            0.45f + 0.50f * intensity
+        }
+        baseTarget.copy(
+            surface = baseTarget.surface.copy(alpha = surfaceAlpha.coerceIn(0.08f, 0.92f)),
+            surfaceElevated = baseTarget.surfaceElevated.copy(alpha = elevatedAlpha.coerceIn(0.14f, 0.95f)),
+            borderTop = baseTarget.borderTop.copy(alpha = rimAlpha.coerceIn(0.14f, 0.98f)),
+        )
+    }
+
     val spec = tween<Color>(durationMillis = 360, easing = FastOutSlowInEasing)
 
     val bgTop by animateColorAsState(target.bgTop, spec, label = "bgTop")
@@ -168,7 +198,25 @@ fun MusicProTheme(
         },
         animate = !instantSwitch,
     )
-    val mochiMaterials = remember { mochiGlassMaterials() }
+
+    // Quantize optical material tier so dragging the slider stays 120fps without tearing down shaders
+    val glassTier = when {
+        intensity <= 0.08f -> 0
+        intensity >= 0.76f -> 2
+        else -> 1
+    }
+    val mochiMaterials = remember(glassTier) {
+        when (glassTier) {
+            0 -> MochiMaterials()
+            2 -> mochiGlassMaterials().copy(
+                bar = MochiGlassDefaults.Thick,
+                control = MochiGlassDefaults.Thick,
+                menu = MochiGlassDefaults.Thick,
+                sheet = MochiGlassDefaults.Thick,
+            )
+            else -> mochiGlassMaterials()
+        }
+    }
     val overscrollFactory = remember { MochiOverscrollFactory() }
 
     val view = LocalView.current
@@ -189,6 +237,7 @@ fun MusicProTheme(
     ) {
         CompositionLocalProvider(
             LocalGlassPalette provides palette,
+            LocalGlassIntensity provides intensity,
             LocalOverscrollFactory provides overscrollFactory,
         ) {
             MaterialTheme(

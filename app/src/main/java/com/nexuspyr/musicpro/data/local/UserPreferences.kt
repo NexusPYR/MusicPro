@@ -24,6 +24,7 @@ class UserPreferences(private val context: Context) {
 
     private object Keys {
         val THEME_MODE = intPreferencesKey("theme_mode")
+        val GLASS_INTENSITY = floatPreferencesKey("glass_intensity")
         val PAUSE_ON_UNPLUG = booleanPreferencesKey("pause_on_unplug")
         val AUTO_RESUME_ON_FOCUS = booleanPreferencesKey("auto_resume_on_focus")
         val MIN_DURATION_SEC = intPreferencesKey("min_duration_sec")
@@ -49,6 +50,7 @@ class UserPreferences(private val context: Context) {
     val settingsFlow: Flow<AppSettings> = context.musicProDataStore.data.map { prefs ->
         AppSettings(
             themeMode = ThemeMode.fromStorage(prefs[Keys.THEME_MODE] ?: ThemeMode.SYSTEM.storageValue),
+            glassIntensity = (prefs[Keys.GLASS_INTENSITY] ?: 0.72f).coerceIn(0f, 1f),
             pauseOnUnplug = prefs[Keys.PAUSE_ON_UNPLUG] ?: true,
             autoResumeOnFocus = prefs[Keys.AUTO_RESUME_ON_FOCUS] ?: true,
             minDurationSec = prefs[Keys.MIN_DURATION_SEC] ?: 60,
@@ -70,6 +72,10 @@ class UserPreferences(private val context: Context) {
 
     suspend fun setThemeMode(mode: ThemeMode) {
         context.musicProDataStore.edit { it[Keys.THEME_MODE] = mode.storageValue }
+    }
+
+    suspend fun setGlassIntensity(intensity: Float) {
+        context.musicProDataStore.edit { it[Keys.GLASS_INTENSITY] = intensity.coerceIn(0f, 1f) }
     }
 
     suspend fun setPauseOnUnplug(enabled: Boolean) {

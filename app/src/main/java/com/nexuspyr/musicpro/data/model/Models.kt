@@ -67,6 +67,7 @@ data class FloatingLyricsConfig(
 @Immutable
 data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val glassIntensity: Float = 0.72f,
     val pauseOnUnplug: Boolean = true,
     val autoResumeOnFocus: Boolean = true,
     val minDurationSec: Int = 60,
