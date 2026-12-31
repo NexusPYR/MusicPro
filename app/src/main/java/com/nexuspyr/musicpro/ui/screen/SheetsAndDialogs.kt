@@ -186,6 +186,7 @@ fun SettingsOverlaySheet(
     onNeteaseLoginClick: () -> Unit,
     onNeteaseLogoutClick: () -> Unit,
     onDismiss: () -> Unit,
+    cardModifier: Modifier = Modifier,
 ) {
     val palette = LocalGlassPalette.current
     val sheetShape = remember { RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp) }
@@ -200,7 +201,7 @@ fun SettingsOverlaySheet(
         contentAlignment = Alignment.BottomCenter,
     ) {
         Column(
-            modifier = Modifier
+            modifier = cardModifier
                 .fillMaxWidth()
                 .clip(sheetShape)
                 .background(palette.sheetSurface)
@@ -585,6 +586,7 @@ fun AudioQualitySheet(
     selectedQuality: NeteaseAudioQuality,
     onSelectQuality: (NeteaseAudioQuality) -> Unit,
     onDismiss: () -> Unit,
+    cardModifier: Modifier = Modifier,
 ) {
     val palette = LocalGlassPalette.current
     val sheetShape = remember { RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp) }
@@ -599,7 +601,7 @@ fun AudioQualitySheet(
         contentAlignment = Alignment.BottomCenter,
     ) {
         Column(
-            modifier = Modifier
+            modifier = cardModifier
                 .fillMaxWidth()
                 .clip(sheetShape)
                 .background(palette.sheetSurface)

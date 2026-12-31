@@ -19,6 +19,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -322,11 +323,11 @@ private fun MusicProRoot(
             )
         }
 
-        // In-composition Settings sheet so Circular Reveal sweeps smoothly across it + the library
+        // In-composition Settings sheet: scrim fades in place while only the sheet card slides up
         AnimatedVisibility(
             visible = showSettingsSheet,
-            enter = fadeIn() + slideInVertically(initialOffsetY = { it / 2 }),
-            exit = fadeOut() + slideOutVertically(targetOffsetY = { it / 2 }),
+            enter = fadeIn(tween(200)),
+            exit = fadeOut(tween(180)),
         ) {
             SettingsOverlaySheet(
                 settings = state.settings,
@@ -350,18 +351,26 @@ private fun MusicProRoot(
                     viewModel.logoutNetease()
                 },
                 onDismiss = { showSettingsSheet = false },
+                cardModifier = Modifier.animateEnterExit(
+                    enter = slideInVertically(tween(260)) { it },
+                    exit = slideOutVertically(tween(200)) { it },
+                ),
             )
         }
 
         AnimatedVisibility(
             visible = showQualitySheet,
-            enter = fadeIn() + slideInVertically(initialOffsetY = { it / 2 }),
-            exit = fadeOut() + slideOutVertically(targetOffsetY = { it / 2 }),
+            enter = fadeIn(tween(200)),
+            exit = fadeOut(tween(180)),
         ) {
             AudioQualitySheet(
                 selectedQuality = state.settings.neteaseQuality,
                 onSelectQuality = { viewModel.setNeteaseQuality(it) },
                 onDismiss = { showQualitySheet = false },
+                cardModifier = Modifier.animateEnterExit(
+                    enter = slideInVertically(tween(260)) { it },
+                    exit = slideOutVertically(tween(200)) { it },
+                ),
             )
         }
 
