@@ -60,6 +60,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -185,18 +188,31 @@ fun LibraryScreen(
         }
 
         if (!state.isMultiSelectMode) {
-            MiniPlayerPill(
-                playback = state.playback,
-                loadCover = loadCover,
-                onClick = onMiniPlayerClick,
-                onTogglePlayPause = onTogglePlayPause,
-                onSkipNext = onSkipNext,
-                onOpenQueue = onOpenQueue,
+            Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color.Transparent,
+                                palette.bgBottom.copy(alpha = 0.86f),
+                                palette.bgBottom.copy(alpha = 0.96f),
+                            ),
+                        ),
+                    )
                     .navigationBarsPadding()
                     .padding(horizontal = 14.dp, vertical = 12.dp),
-            )
+            ) {
+                MiniPlayerPill(
+                    playback = state.playback,
+                    loadCover = loadCover,
+                    onClick = onMiniPlayerClick,
+                    onTogglePlayPause = onTogglePlayPause,
+                    onSkipNext = onSkipNext,
+                    onOpenQueue = onOpenQueue,
+                )
+            }
         }
     }
 }
@@ -318,15 +334,18 @@ private fun LibraryTopBar(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(start = 16.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                            .padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "Music Pro",
                                 color = palette.textPrimary,
-                                fontSize = 19.sp,
+                                fontSize = 18.sp,
                                 fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
                             )
                             Text(
                                 text = if (state.showFavoritesOnly) {
@@ -335,27 +354,31 @@ private fun LibraryTopBar(
                                     "本地曲库 · ${state.allSongs.size} 首"
                                 },
                                 color = palette.textSecondary,
-                                fontSize = 12.sp,
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        IconButton(onClick = { onSearchExpand(true) }) {
-                            Icon(Icons.Rounded.Search, contentDescription = "搜索", tint = palette.textPrimary)
+                        IconButton(onClick = { onSearchExpand(true) }, modifier = Modifier.size(36.dp)) {
+                            Icon(Icons.Rounded.Search, contentDescription = "搜索", tint = palette.textPrimary, modifier = Modifier.size(21.dp))
                         }
-                        IconButton(onClick = onToggleFavoritesFilter) {
+                        IconButton(onClick = onToggleFavoritesFilter, modifier = Modifier.size(36.dp)) {
                             Icon(
                                 imageVector = if (state.showFavoritesOnly) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                                 contentDescription = "收藏筛选",
                                 tint = if (state.showFavoritesOnly) palette.danger else palette.textPrimary,
+                                modifier = Modifier.size(21.dp),
                             )
                         }
-                        IconButton(onClick = onScanClick) {
-                            Icon(Icons.Rounded.FolderOpen, contentDescription = "扫描本地音乐", tint = palette.textPrimary)
+                        IconButton(onClick = onScanClick, modifier = Modifier.size(36.dp)) {
+                            Icon(Icons.Rounded.FolderOpen, contentDescription = "扫描本地音乐", tint = palette.textPrimary, modifier = Modifier.size(21.dp))
                         }
-                        IconButton(onClick = onEnterMultiSelect) {
-                            Icon(Icons.Rounded.Checklist, contentDescription = "批量管理", tint = palette.textPrimary)
+                        IconButton(onClick = onEnterMultiSelect, modifier = Modifier.size(36.dp)) {
+                            Icon(Icons.Rounded.Checklist, contentDescription = "批量管理", tint = palette.textPrimary, modifier = Modifier.size(21.dp))
                         }
-                        IconButton(onClick = onSettingsClick) {
-                            Icon(Icons.Rounded.Settings, contentDescription = "设置", tint = palette.textPrimary)
+                        IconButton(onClick = onSettingsClick, modifier = Modifier.size(36.dp)) {
+                            Icon(Icons.Rounded.Settings, contentDescription = "设置", tint = palette.textPrimary, modifier = Modifier.size(21.dp))
                         }
                     }
                 }
@@ -541,13 +564,17 @@ private fun MiniPlayerPill(
         0f
     }
 
+    val pillFill = if (palette.isDark) Color(0xEB152038) else Color(0xF5FFFFFF)
+
     GlassSurface(
         modifier = modifier
             .fillMaxWidth()
+            .shadow(elevation = 10.dp, shape = RoundedCornerShape(28.dp), clip = false)
             .clip(RoundedCornerShape(28.dp))
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(28.dp),
         elevated = true,
+        backgroundColor = pillFill,
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(

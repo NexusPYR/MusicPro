@@ -274,7 +274,7 @@ fun FullPlayerScreen(
                 colors = SliderDefaults.colors(
                     thumbColor = palette.accent,
                     activeTrackColor = palette.accent,
-                    inactiveTrackColor = palette.borderTop,
+                    inactiveTrackColor = palette.accent.copy(alpha = 0.22f),
                 ),
                 modifier = Modifier.fillMaxWidth(),
             )
