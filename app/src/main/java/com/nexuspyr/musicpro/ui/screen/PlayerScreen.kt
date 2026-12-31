@@ -87,6 +87,12 @@ import com.nexuspyr.musicpro.util.ParsedLyrics
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import ui.feice.mochi.anim.MochiSprings
+import ui.feice.mochi.basic.MochiSlider
+import ui.feice.mochi.effect.content.MochiBlurCrossfade
+import ui.feice.mochi.effect.content.MochiBlurText
+import ui.feice.mochi.effect.content.MochiBlurTransitions
+import ui.feice.mochi.effect.content.MochiBlurVisibility
 import ui.feice.mochi.effect.content.mochiBounce
 import ui.feice.mochi.effect.elastic.mochiPressDeform
 import ui.feice.mochi.effect.overscroll.MochiScrollDefaults
@@ -175,11 +181,11 @@ fun FullPlayerScreen(
                         if (dragOffsetY.value > 220f) {
                             onDismiss()
                         } else {
-                            scope.launch { dragOffsetY.animateTo(0f, tween(220)) }
+                            scope.launch { dragOffsetY.animateTo(0f, MochiSprings.bouncy(380)) }
                         }
                     },
                     onDragCancel = {
-                        scope.launch { dragOffsetY.animateTo(0f, tween(220)) }
+                        scope.launch { dragOffsetY.animateTo(0f, MochiSprings.bouncy(380)) }
                     },
                 )
             },
@@ -229,7 +235,11 @@ fun FullPlayerScreen(
                     .fillMaxWidth(),
                 contentAlignment = Alignment.Center,
             ) {
-                AnimatedContent(targetState = showLyrics, label = "vinylOrLyrics") { lyricsVisible ->
+                MochiBlurCrossfade(
+                    targetState = showLyrics,
+                    transition = MochiBlurTransitions.Appear,
+                    modifier = Modifier.fillMaxSize(),
+                ) { lyricsVisible ->
                     if (lyricsVisible) {
                         LyricsPane(
                             lyrics = lyrics,
@@ -269,35 +279,43 @@ fun FullPlayerScreen(
                                 loadRemoteCover = loadRemoteCover,
                             )
                             Spacer(modifier = Modifier.height(22.dp))
-                            // Live single-line lyric preview directly beneath the vinyl (tap to expand)
+                            // Live single-line lyric preview with Mochi blur-dissolve per lyric line
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 8.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
-                                Text(
+                                MochiBlurText(
                                     text = when {
                                         isLoadingLyrics -> "正在从网易云加载同步歌词..."
                                         previewLyric != null -> previewLyric.text
                                         else -> "轻点查看歌词"
                                     },
                                     color = if (previewLyric != null) palette.textPrimary else palette.textSecondary,
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Medium,
+                                    style = androidx.compose.ui.text.TextStyle(
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        textAlign = TextAlign.Center,
+                                    ),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
-                                    textAlign = TextAlign.Center,
+                                    transition = MochiBlurTransitions.Replace,
+                                    contentAlignment = Alignment.Center,
                                 )
                                 if (!previewLyric?.translation.isNullOrBlank()) {
                                     Spacer(modifier = Modifier.height(2.dp))
-                                    Text(
-                                        text = previewLyric?.translation.orEmpty(),
+                                    MochiBlurText(
+                                        text = previewLyric.translation.orEmpty(),
                                         color = palette.textSecondary,
-                                        fontSize = 12.sp,
+                                        style = androidx.compose.ui.text.TextStyle(
+                                            fontSize = 12.sp,
+                                            textAlign = TextAlign.Center,
+                                        ),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
-                                        textAlign = TextAlign.Center,
+                                        transition = MochiBlurTransitions.Subtle,
+                                        contentAlignment = Alignment.Center,
                                     )
                                 }
                             }
@@ -376,7 +394,7 @@ fun FullPlayerScreen(
 
             val durationMs = progress.durationMs.coerceAtLeast(1L)
             val displayPosMs = if (isSeeking) sliderDragMs.toLong() else progress.positionMs
-            Slider(
+            MochiSlider(
                 value = displayPosMs.toFloat().coerceIn(0f, durationMs.toFloat()),
                 onValueChange = { value ->
                     isSeeking = true
@@ -387,12 +405,9 @@ fun FullPlayerScreen(
                     onSeekTo(sliderDragMs.toLong())
                 },
                 valueRange = 0f..durationMs.toFloat(),
-                colors = SliderDefaults.colors(
-                    thumbColor = palette.accent,
-                    activeTrackColor = palette.accent,
-                    inactiveTrackColor = palette.accent.copy(alpha = 0.22f),
-                ),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 4.dp),
             )
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -607,12 +622,18 @@ private fun LyricsPane(
     val selectedLine = pendingSeekIndex?.let { idx -> lyrics.lines.getOrNull(idx) }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        // Explicit 2-step seek confirmation pill (prevents accidental tap-to-seek)
-        if (selectedLine != null && lyrics.isSynced) {
+        // Explicit 2-step seek confirmation pill with MochiBlurVisibility pop-in/out
+        MochiBlurVisibility(
+            visible = selectedLine != null && lyrics.isSynced,
+            transition = MochiBlurTransitions.Appear,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            val line = selectedLine ?: return@MochiBlurVisibility
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(bottom = 8.dp)
+                    .mochiPressDeform(scale = 0.97f, follow = 2.dp)
                     .clip(RoundedCornerShape(14.dp))
                     .background(palette.accentSoft)
                     .border(1.dp, palette.accent.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
@@ -625,7 +646,7 @@ private fun LyricsPane(
                         .weight(1f)
                         .clip(RoundedCornerShape(10.dp))
                         .clickable {
-                            onConfirmSeek(selectedLine.timeMs)
+                            onConfirmSeek(line.timeMs)
                             pendingSeekIndex = null
                             userBrowsing = false
                         }
@@ -640,7 +661,7 @@ private fun LyricsPane(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "跳转到 ${FormatUtils.formatDuration(selectedLine.timeMs)} 播放",
+                        text = "跳转到 ${FormatUtils.formatDuration(line.timeMs)} 播放",
                         color = palette.accent,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,

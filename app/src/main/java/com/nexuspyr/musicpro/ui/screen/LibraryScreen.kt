@@ -4,6 +4,10 @@ import android.net.Uri
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -90,7 +94,15 @@ import com.nexuspyr.musicpro.ui.theme.LocalGlassPalette
 import com.nexuspyr.musicpro.ui.viewmodel.CloudUiState
 import com.nexuspyr.musicpro.ui.viewmodel.LibraryUiState
 import com.nexuspyr.musicpro.util.FormatUtils
+import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.flow.StateFlow
+import ui.feice.mochi.anim.MochiMotionTokens
+import ui.feice.mochi.anim.MochiSprings
+import ui.feice.mochi.basic.MochiSegmentedControl
+import ui.feice.mochi.effect.content.MochiBlurCrossfade
+import ui.feice.mochi.effect.content.MochiBlurText
+import ui.feice.mochi.effect.content.MochiBlurTransitions
+import ui.feice.mochi.effect.content.mochiAnimateHeight
 import ui.feice.mochi.effect.content.mochiBounce
 import ui.feice.mochi.effect.elastic.mochiPressDeform
 import ui.feice.mochi.effect.glass.LocalMochiBackdrop
@@ -168,81 +180,99 @@ fun LibraryScreen(
         ) {
             AgslAmbientBackdrop(modifier = Modifier.fillMaxSize())
 
-            if (activeTab == HomeTab.CLOUD) {
-                CloudMusicContent(
-                    cloudState = cloudState,
-                    selectedQuality = state.settings.neteaseQuality,
-                    currentCloudSongId = state.playback.currentCloudSongId,
-                    isPlaying = state.playback.isPlaying,
-                    topContentPadding = topReserved,
-                    bottomContentPadding = bottomReserved,
-                    getCachedRemote = getCachedRemoteCover,
-                    loadRemote = loadRemoteCover,
-                    onLoginClick = onCloudLoginClick,
-                    onRefreshClick = onCloudRefreshClick,
-                    onLogoutClick = onCloudLogoutClick,
-                    onQualityClick = onOpenQualitySheet,
-                    onOpenDailyRecommend = onOpenDailyRecommend,
-                    onSearchQueryChange = onCloudSearchQueryChange,
-                    onSearchTabChange = onCloudSearchTabChange,
-                    onSearchSubmit = onCloudSearchSubmit,
-                    onHotWordClick = onHotWordClick,
-                    onOpenPlaylist = onOpenCloudPlaylist,
-                    onCloseCollection = onCloseCloudCollection,
-                    onPlayTrack = onPlayCloudTrack,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            } else if (state.visibleSongs.isEmpty()) {
-                EmptyLibraryView(
-                    isFiltered = state.searchQuery.isNotBlank() || state.showFavoritesOnly,
-                    isScanning = state.isScanning,
-                    onScanClick = onScanClick,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(top = topReserved, bottom = bottomReserved),
-                )
-            } else {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    flingBehavior = fling,
-                    contentPadding = PaddingValues(
-                        start = 14.dp,
-                        end = 14.dp,
-                        top = topReserved,
-                        bottom = bottomReserved,
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    items(
-                        items = state.visibleSongs,
-                        key = { it.id },
-                        contentType = { "local_song" },
-                    ) { song ->
-                        SongListItem(
-                            song = song,
-                            isCurrent = state.playback.currentSongId == song.id,
-                            isPlaying = state.playback.currentSongId == song.id && state.playback.isPlaying,
-                            isMultiSelect = state.isMultiSelectMode,
-                            isSelected = song.id in state.selectedIds,
-                            getCachedCover = getCachedLocalCover,
-                            loadCover = loadLocalCover,
-                            onClick = {
-                                if (state.isMultiSelectMode) {
-                                    onToggleSongSelect(song.id)
-                                } else {
-                                    onSongClick(song)
-                                }
-                            },
-                            onLongClick = {
-                                if (state.isMultiSelectMode) {
-                                    onToggleSongSelect(song.id)
-                                } else {
-                                    onSongOptionsClick(song)
-                                }
-                            },
-                            onFavoriteClick = { onToggleSongFavorite(song) },
-                            onMoreClick = { onSongOptionsClick(song) },
-                        )
+            AnimatedContent(
+                targetState = activeTab,
+                transitionSpec = {
+                    val toRight = targetState.ordinal > initialState.ordinal
+                    val slideSpec = MochiSprings.smooth<androidx.compose.ui.unit.IntOffset>(400)
+                    val scaleSpec = MochiSprings.smooth<Float>(400)
+                    val enter = slideInHorizontally(slideSpec) { if (toRight) it / 3 else -it / 3 } +
+                        fadeIn(MochiMotionTokens.Fade) +
+                        scaleIn(scaleSpec, initialScale = 0.97f)
+                    val exit = slideOutHorizontally(slideSpec) { if (toRight) -it / 4 else it / 4 } +
+                        fadeOut(MochiMotionTokens.FadeOut) +
+                        scaleOut(scaleSpec, targetScale = 0.97f)
+                    enter togetherWith exit
+                },
+                label = "mainTabPageTransition",
+                modifier = Modifier.fillMaxSize(),
+            ) { tab ->
+                if (tab == HomeTab.CLOUD) {
+                    CloudMusicContent(
+                        cloudState = cloudState,
+                        selectedQuality = state.settings.neteaseQuality,
+                        currentCloudSongId = state.playback.currentCloudSongId,
+                        isPlaying = state.playback.isPlaying,
+                        topContentPadding = topReserved,
+                        bottomContentPadding = bottomReserved,
+                        getCachedRemote = getCachedRemoteCover,
+                        loadRemote = loadRemoteCover,
+                        onLoginClick = onCloudLoginClick,
+                        onRefreshClick = onCloudRefreshClick,
+                        onLogoutClick = onCloudLogoutClick,
+                        onQualityClick = onOpenQualitySheet,
+                        onOpenDailyRecommend = onOpenDailyRecommend,
+                        onSearchQueryChange = onCloudSearchQueryChange,
+                        onSearchTabChange = onCloudSearchTabChange,
+                        onSearchSubmit = onCloudSearchSubmit,
+                        onHotWordClick = onHotWordClick,
+                        onOpenPlaylist = onOpenCloudPlaylist,
+                        onCloseCollection = onCloseCloudCollection,
+                        onPlayTrack = onPlayCloudTrack,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else if (state.visibleSongs.isEmpty()) {
+                    EmptyLibraryView(
+                        isFiltered = state.searchQuery.isNotBlank() || state.showFavoritesOnly,
+                        isScanning = state.isScanning,
+                        onScanClick = onScanClick,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(top = topReserved, bottom = bottomReserved),
+                    )
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        flingBehavior = fling,
+                        contentPadding = PaddingValues(
+                            start = 14.dp,
+                            end = 14.dp,
+                            top = topReserved,
+                            bottom = bottomReserved,
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        items(
+                            items = state.visibleSongs,
+                            key = { it.id },
+                            contentType = { "local_song" },
+                        ) { song ->
+                            SongListItem(
+                                song = song,
+                                isCurrent = state.playback.currentSongId == song.id,
+                                isPlaying = state.playback.currentSongId == song.id && state.playback.isPlaying,
+                                isMultiSelect = state.isMultiSelectMode,
+                                isSelected = song.id in state.selectedIds,
+                                getCachedCover = getCachedLocalCover,
+                                loadCover = loadLocalCover,
+                                onClick = {
+                                    if (state.isMultiSelectMode) {
+                                        onToggleSongSelect(song.id)
+                                    } else {
+                                        onSongClick(song)
+                                    }
+                                },
+                                onLongClick = {
+                                    if (state.isMultiSelectMode) {
+                                        onToggleSongSelect(song.id)
+                                    } else {
+                                        onSongOptionsClick(song)
+                                    }
+                                },
+                                onFavoriteClick = { onToggleSongFavorite(song) },
+                                onMoreClick = { onSongOptionsClick(song) },
+                            )
+                        }
                     }
                 }
             }
@@ -326,65 +356,30 @@ private fun SourceTabRow(
     localCount: Int,
     isCloudSignedIn: Boolean,
 ) {
-    val palette = LocalGlassPalette.current
+    val items = remember(localCount, isCloudSignedIn) {
+        persistentListOf(
+            "本地曲库 ($localCount)",
+            if (isCloudSignedIn) "网易云 · 已登录" else "网易云音乐",
+        )
+    }
     GlassSurface(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 14.dp)
             .padding(bottom = 4.dp),
-        cornerRadius = null, // Full G2 Liquid Glass capsule
+        cornerRadius = null,
         material = MochiGlassDefaults.Regular,
     ) {
-        Row(
+        MochiSegmentedControl(
+            selectedIndex = activeTab.ordinal,
+            onSelect = { index ->
+                HomeTab.entries.getOrNull(index)?.let(onTabChange)
+            },
+            items = items,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            HomeTab.entries.forEach { tab ->
-                val selected = tab == activeTab
-                val interaction = remember { MutableInteractionSource() }
-                val bg = if (selected) palette.accent else Color.Transparent
-                val fg = if (selected) {
-                    if (palette.isDark) Color(0xFF071320) else Color.White
-                } else {
-                    palette.textPrimary
-                }
-                Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .mochiPressDeform(scale = 0.96f, follow = 2.dp)
-                        .clip(MochiCapsule)
-                        .background(bg)
-                        .clickable(interactionSource = interaction, indication = null) { onTabChange(tab) }
-                        .padding(vertical = 8.dp, horizontal = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center,
-                ) {
-                    Icon(
-                        imageVector = if (tab == HomeTab.LOCAL) Icons.Rounded.LibraryMusic else Icons.Rounded.CloudQueue,
-                        contentDescription = null,
-                        tint = fg,
-                        modifier = Modifier
-                            .size(16.dp)
-                            .mochiBounce(trigger = if (selected) activeTab else null),
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = when (tab) {
-                            HomeTab.LOCAL -> "本地曲库 ($localCount)"
-                            HomeTab.CLOUD -> if (isCloudSignedIn) "网易云 · 已登录" else "网易云音乐"
-                        },
-                        color = fg,
-                        fontSize = 13.sp,
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-        }
+                .padding(3.dp),
+        )
     }
 }
 
@@ -415,14 +410,15 @@ private fun LibraryTopBar(
     GlassSurface(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 8.dp),
+            .padding(horizontal = 14.dp, vertical = 8.dp)
+            .mochiAnimateHeight(),
         cornerRadius = 24.dp,
         material = MochiGlassDefaults.Regular,
     ) {
-        AnimatedContent(
+        MochiBlurCrossfade(
             targetState = modeKey,
-            transitionSpec = { fadeIn() togetherWith fadeOut() },
-            label = "topBarMode",
+            transition = MochiBlurTransitions.Replace,
+            modifier = Modifier.fillMaxWidth(),
         ) { mode ->
             when (mode) {
                 "multi" -> {
@@ -520,7 +516,7 @@ private fun LibraryTopBar(
                                 softWrap = false,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            Text(
+                            MochiBlurText(
                                 text = when {
                                     activeTab == HomeTab.CLOUD && !cloudAccountName.isNullOrBlank() ->
                                         "网易云 · $cloudAccountName"
@@ -529,10 +525,10 @@ private fun LibraryTopBar(
                                     else -> "本地曲库 · ${state.allSongs.size} 首"
                                 },
                                 color = palette.textSecondary,
-                                fontSize = 11.sp,
+                                style = TextStyle(fontSize = 11.sp),
                                 maxLines = 1,
-                                softWrap = false,
                                 overflow = TextOverflow.Ellipsis,
+                                transition = MochiBlurTransitions.Subtle,
                             )
                         }
                         if (activeTab == HomeTab.LOCAL) {
@@ -796,20 +792,21 @@ private fun MiniPlayerPill(
                 Spacer(modifier = Modifier.width(12.dp))
 
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(
+                    MochiBlurText(
                         text = playback.currentTitle,
                         color = palette.textPrimary,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        transition = MochiBlurTransitions.Replace,
                     )
-                    Text(
+                    MochiBlurText(
                         text = playback.currentArtist,
                         color = palette.textSecondary,
-                        fontSize = 12.sp,
+                        style = TextStyle(fontSize = 12.sp),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        transition = MochiBlurTransitions.Subtle,
                     )
                 }
 

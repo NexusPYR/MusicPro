@@ -88,6 +88,7 @@ import com.nexuspyr.musicpro.ui.glass.GlassSurface
 import com.nexuspyr.musicpro.ui.theme.LocalGlassPalette
 import com.nexuspyr.musicpro.ui.viewmodel.CommentsUiState
 import com.nexuspyr.musicpro.util.FormatUtils
+import ui.feice.mochi.basic.MochiSlider
 import ui.feice.mochi.basic.MochiSwitch
 import ui.feice.mochi.effect.elastic.mochiPressDeform
 import ui.feice.mochi.theme.MochiGlassDefaults
@@ -1359,17 +1360,14 @@ private fun LabeledSliderRow(
                 fontWeight = FontWeight.SemiBold,
             )
         }
-        Slider(
+        MochiSlider(
             value = value.coerceIn(valueRange.start, valueRange.endInclusive),
             onValueChange = onValueChange,
             valueRange = valueRange,
             enabled = enabled,
-            colors = SliderDefaults.colors(
-                thumbColor = palette.accent,
-                activeTrackColor = palette.accent,
-                inactiveTrackColor = palette.accent.copy(alpha = 0.22f),
-            ),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 4.dp),
         )
     }
 }

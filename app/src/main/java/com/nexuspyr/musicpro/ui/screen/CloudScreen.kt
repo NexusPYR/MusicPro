@@ -1,5 +1,13 @@
 package com.nexuspyr.musicpro.ui.screen
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -69,6 +77,10 @@ import com.nexuspyr.musicpro.ui.glass.GlassSurface
 import com.nexuspyr.musicpro.ui.theme.LocalGlassPalette
 import com.nexuspyr.musicpro.ui.viewmodel.CloudUiState
 import com.nexuspyr.musicpro.util.FormatUtils
+import kotlinx.collections.immutable.persistentListOf
+import ui.feice.mochi.anim.MochiMotionTokens
+import ui.feice.mochi.anim.MochiSprings
+import ui.feice.mochi.basic.MochiSegmentedControl
 import ui.feice.mochi.effect.elastic.mochiPressDeform
 import ui.feice.mochi.effect.overscroll.MochiScrollDefaults
 import ui.feice.mochi.shape.MochiRoundedRectangle
@@ -100,9 +112,28 @@ fun CloudMusicContent(
     val palette = LocalGlassPalette.current
     val collectionTitle = cloudState.selectedCollectionTitle
     val fling = MochiScrollDefaults.flingBehavior()
+    val inDetail = collectionTitle != null
 
-    Column(modifier = modifier.fillMaxSize()) {
-        if (collectionTitle != null) {
+    AnimatedContent(
+        targetState = inDetail,
+        transitionSpec = {
+            val slideSpec = MochiSprings.smooth<androidx.compose.ui.unit.IntOffset>(400)
+            val scaleSpec = MochiSprings.smooth<Float>(400)
+            if (targetState) {
+                // Push into playlist/daily detail (iOS-style slide from right + background parallax shrink)
+                (slideInHorizontally(slideSpec) { it } + fadeIn(MochiMotionTokens.Fade)) togetherWith
+                    (slideOutHorizontally(slideSpec) { -it / 4 } + scaleOut(scaleSpec, targetScale = 0.95f) + fadeOut(MochiMotionTokens.FadeOut))
+            } else {
+                // Pop back to Cloud discovery home
+                (slideInHorizontally(slideSpec) { -it / 4 } + scaleIn(scaleSpec, initialScale = 0.95f) + fadeIn(MochiMotionTokens.Fade)) togetherWith
+                    (slideOutHorizontally(slideSpec) { it } + fadeOut(MochiMotionTokens.FadeOut))
+            }
+        },
+        label = "cloudDetailPushPop",
+        modifier = modifier.fillMaxSize(),
+    ) { showingDetail ->
+        Column(modifier = Modifier.fillMaxSize()) {
+            if (showingDetail && collectionTitle != null) {
             // Unified detail view for Playlist OR Daily Recommend 30
             Row(
                 modifier = Modifier
@@ -212,16 +243,20 @@ fun CloudMusicContent(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            CloudSearchTab.entries.forEach { tab ->
-                                FilterChip(
-                                    selected = cloudState.searchTab == tab,
-                                    onClick = { onSearchTabChange(tab) },
-                                    label = { Text(tab.label, fontSize = 13.sp) },
-                                )
-                            }
-                            Spacer(modifier = Modifier.weight(1f))
-                            TextButton(onClick = { onSearchQueryChange("") }) {
-                                Text("返回发现页", fontSize = 12.sp)
+                            val searchTabLabels = remember { persistentListOf("单曲", "歌单") }
+                            MochiSegmentedControl(
+                                selectedIndex = cloudState.searchTab.ordinal,
+                                onSelect = { idx ->
+                                    CloudSearchTab.entries.getOrNull(idx)?.let(onSearchTabChange)
+                                },
+                                items = searchTabLabels,
+                                modifier = Modifier.weight(1f),
+                            )
+                            TextButton(
+                                onClick = { onSearchQueryChange("") },
+                                modifier = Modifier.mochiPressDeform(scale = 0.93f),
+                            ) {
+                                Text("返回发现", fontSize = 12.sp)
                             }
                         }
                     }
@@ -371,6 +406,7 @@ fun CloudMusicContent(
                     }
                 }
             }
+        }
         }
     }
 }

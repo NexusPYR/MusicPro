@@ -21,11 +21,13 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -68,6 +70,8 @@ import com.nexuspyr.musicpro.ui.theme.ThemeRevealHost
 import com.nexuspyr.musicpro.ui.theme.rememberThemeRevealController
 import com.nexuspyr.musicpro.ui.theme.resolvesToDark
 import com.nexuspyr.musicpro.ui.viewmodel.LibraryViewModel
+import ui.feice.mochi.anim.MochiMotionTokens
+import ui.feice.mochi.anim.MochiSprings
 import ui.feice.mochi.effect.glass.LocalMochiBackdrop
 import ui.feice.mochi.effect.glass.rememberMochiBackdrop
 
@@ -352,8 +356,12 @@ private fun MusicProRoot(
 
         AnimatedVisibility(
             visible = showFullPlayer,
-            enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
-            exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
+            enter = slideInVertically(MochiSprings.crisp<IntOffset>(420)) { it } +
+                scaleIn(MochiSprings.crisp(420), initialScale = 0.94f) +
+                fadeIn(MochiMotionTokens.Fade),
+            exit = slideOutVertically(MochiSprings.smooth<IntOffset>(320)) { it } +
+                scaleOut(MochiSprings.smooth(320), targetScale = 0.96f) +
+                fadeOut(MochiMotionTokens.FadeOut),
         ) {
             val isCurrentLiked = if (state.playback.currentCloudSongId != null) {
                 state.playback.currentCloudSongId in cloudState.likedIds
@@ -386,12 +394,17 @@ private fun MusicProRoot(
             )
         }
 
-        // Overlay sheets sit outside the backdrop source and sample sharedBackdrop with Thick Liquid Glass
+        // Overlay sheets sit outside the backdrop source and pop in with MochiSprings elastic motion
         CompositionLocalProvider(LocalMochiBackdrop provides sharedBackdrop) {
+            val sheetEnter = slideInVertically(MochiSprings.crisp<IntOffset>(400)) { it } +
+                scaleIn(MochiSprings.crisp(400), initialScale = 0.95f)
+            val sheetExit = slideOutVertically(MochiSprings.smooth<IntOffset>(280)) { it } +
+                scaleOut(MochiSprings.smooth(280), targetScale = 0.97f)
+
             AnimatedVisibility(
                 visible = showSettingsSheet,
-                enter = fadeIn(tween(200)),
-                exit = fadeOut(tween(180)),
+                enter = fadeIn(MochiMotionTokens.Fade),
+                exit = fadeOut(MochiMotionTokens.FadeOut),
             ) {
                 SettingsOverlaySheet(
                     settings = state.settings,
@@ -419,33 +432,27 @@ private fun MusicProRoot(
                         viewModel.logoutNetease()
                     },
                     onDismiss = { showSettingsSheet = false },
-                    cardModifier = Modifier.animateEnterExit(
-                        enter = slideInVertically(tween(260)) { it },
-                        exit = slideOutVertically(tween(200)) { it },
-                    ),
+                    cardModifier = Modifier.animateEnterExit(enter = sheetEnter, exit = sheetExit),
                 )
             }
 
             AnimatedVisibility(
                 visible = showQualitySheet,
-                enter = fadeIn(tween(200)),
-                exit = fadeOut(tween(180)),
+                enter = fadeIn(MochiMotionTokens.Fade),
+                exit = fadeOut(MochiMotionTokens.FadeOut),
             ) {
                 AudioQualitySheet(
                     selectedQuality = state.settings.neteaseQuality,
                     onSelectQuality = { viewModel.setNeteaseQuality(it) },
                     onDismiss = { showQualitySheet = false },
-                    cardModifier = Modifier.animateEnterExit(
-                        enter = slideInVertically(tween(260)) { it },
-                        exit = slideOutVertically(tween(200)) { it },
-                    ),
+                    cardModifier = Modifier.animateEnterExit(enter = sheetEnter, exit = sheetExit),
                 )
             }
 
             AnimatedVisibility(
                 visible = showCommentsSheet,
-                enter = fadeIn(tween(200)),
-                exit = fadeOut(tween(180)),
+                enter = fadeIn(MochiMotionTokens.Fade),
+                exit = fadeOut(MochiMotionTokens.FadeOut),
             ) {
                 CommentsOverlaySheet(
                     commentsState = commentsState,
@@ -453,17 +460,14 @@ private fun MusicProRoot(
                     loadRemote = viewModel::loadRemoteCover,
                     onLoadMore = { viewModel.loadMoreComments() },
                     onDismiss = { showCommentsSheet = false },
-                    cardModifier = Modifier.animateEnterExit(
-                        enter = slideInVertically(tween(260)) { it },
-                        exit = slideOutVertically(tween(200)) { it },
-                    ),
+                    cardModifier = Modifier.animateEnterExit(enter = sheetEnter, exit = sheetExit),
                 )
             }
 
             AnimatedVisibility(
                 visible = showFloatingLyricsSheet,
-                enter = fadeIn(tween(200)),
-                exit = fadeOut(tween(180)),
+                enter = fadeIn(MochiMotionTokens.Fade),
+                exit = fadeOut(MochiMotionTokens.FadeOut),
             ) {
                 FloatingLyricsSettingsSheet(
                     config = state.settings.floatingLyrics,
@@ -472,10 +476,7 @@ private fun MusicProRoot(
                     onRequestOverlayPermission = onRequestOverlayPermission,
                     onConfigChange = { viewModel.updateFloatingLyrics(it) },
                     onDismiss = { showFloatingLyricsSheet = false },
-                    cardModifier = Modifier.animateEnterExit(
-                        enter = slideInVertically(tween(260)) { it },
-                        exit = slideOutVertically(tween(200)) { it },
-                    ),
+                    cardModifier = Modifier.animateEnterExit(enter = sheetEnter, exit = sheetExit),
                 )
             }
         }
