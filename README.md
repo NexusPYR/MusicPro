@@ -1,65 +1,70 @@
-# 🎵 Music Pro v2.1 — 离线无损 & 网易云直连播放器
+# 🎵 Music Pro v2.3 — 液态玻璃离线无损 & 网易云直连音乐播放器
 
 ![Android](https://img.shields.io/badge/Android-10%2B%20(API%2029%2B)-3DDC84?style=flat-square&logo=android&logoColor=white)
-![Kotlin](https://img.shields.io/badge/Kotlin-2.0.21-7F52FF?style=flat-square&logo=kotlin&logoColor=white)
-![Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white)
+![Kotlin](https://img.shields.io/badge/Kotlin-2.3.0-7F52FF?style=flat-square&logo=kotlin&logoColor=white)
+![Compose](https://img.shields.io/badge/Jetpack%20Compose-Mochi%20%2B%20Liquid%20Glass-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white)
 ![Media3](https://img.shields.io/badge/Jetpack%20Media3-ExoPlayer%201.4-007ACC?style=flat-square)
-![Room](https://img.shields.io/badge/Room-2.6.1-FF6F00?style=flat-square)
+![Room](https://img.shields.io/badge/Room-2.7.1-FF6F00?style=flat-square)
 
-**Music Pro** 是一款轻量、注重 120Hz 滑动流畅度与架构清晰度的 Android 音乐播放器，基于 **Kotlin + Jetpack Compose + MVVM + Room + Media3 + 原生 AGSL + OkHttp** 构建，支持本地无损音频播放（FLAC / WAV / MP3 / M4A / OGG / AAC）以及**零后端网易云音乐官方直连登录与云端歌单播放**。
+**Music Pro** 是一款轻量、注重 120Hz 高刷手感与光学液态玻璃视觉体验的 Android 音乐播放器，基于 **Kotlin 2.3 + Jetpack Compose + MVVM + Room + Media3 + Kyant Backdrop (`drawBackdrop`) + Mochi Compose + 原生 AGSL + OkHttp** 构建，支持本地无损音频播放（FLAC / WAV / MP3 / M4A / OGG / AAC）以及**零后端网易云音乐官方直连登录、全曲库发现/搜索/评论/同步歌词与 8 档音质切换**。
 
 ---
 
 ## 🏗️ 架构设计（MVVM + 单向数据流）
 
 ```text
-┌──────────────────────────────────────────────────────────────────────────┐
-│  UI Layer (Jetpack Compose + Material 3 + GPU 缓存 AGSL / RenderEffect)   │
-│  MainActivity ─▶ LibraryScreen / CloudScreen / FullPlayerScreen / Sheets │
-│        │  collectAsStateWithLifecycle()             ▲  UiEvents / Actions│
-├────────▼────────────────────────────────────────────┼────────────────────┤
-│  ViewModel Layer                                    │                    │
-│  LibraryViewModel ── StateFlow<LibraryUiState>      │                    │
-│                   ── StateFlow<CloudUiState>        │                    │
-│                   ── StateFlow<PlaybackProgress> (隔离 250ms 进度流)      │
-├────────▼──────────────────────────┬─────────────────▼────────────────────┤
-│  Data & Cloud Layer               │  Playback Layer                      │
-│  MusicRepository (Local)          │  PlaybackController                  │
-│   ├─ Room (SongDao / SongEntity)  │   ├─ 稳定状态流 & 独立高频进度流      │
-│   ├─ MusicSyncDiff (增量 Diff)    │   └─ 支持本地 Uri 与云端 HTTPS 流     │
-│   ├─ MediaStoreScanner + LRU 封面 │         │ MediaController IPC        │
-│   └─ DataStore (UserPreferences)  │         ▼                            │
-│  NeteaseRepository (Cloud)        │  PlaybackService (Media3)            │
-│   ├─ SecureSessionStore (Keystore)│   └─ ExoPlayer + AudioFocus / Noisy  │
-│   └─ NeteaseClient (OkHttp)       │                                      │
-└───────────────────────────────────┴──────────────────────────────────────┘
+┌─────────────────────────────────────────────────────────────────────────────┐
+│  UI Layer (Jetpack Compose + Kyant Backdrop 光学液态玻璃 + Mochi 弹簧动效)    │
+│  MainActivity ─▶ LibraryScreen / CloudScreen / FullPlayerScreen / Sheets    │
+│        │  collectAsStateWithLifecycle()                ▲  UiEvents / Actions│
+├────────▼───────────────────────────────────────────────┼────────────────────┤
+│  ViewModel Layer                                       │                    │
+│  LibraryViewModel ── StateFlow<LibraryUiState>         │                    │
+│                   ── StateFlow<CloudUiState>           │                    │
+│                   ── StateFlow<CommentsUiState>        │                    │
+│                   ── StateFlow<PlaybackProgress> (隔离 120ms 高频进度流)     │
+├────────▼─────────────────────────────┬─────────────────▼────────────────────┤
+│  Data & Cloud Layer                  │  Playback & Overlay Layer            │
+│  MusicRepository (Local)             │  PlaybackController                  │
+│   ├─ Room (SongDao / SongEntity)     │   ├─ 低频播放态 & 独立高频进度流      │
+│   ├─ MusicSyncDiff (增量 Diff)       │   └─ 本地 Uri + 云端 HTTPS 流式队列  │
+│   ├─ MediaStoreScanner + LRU 封面    │         │ MediaController IPC        │
+│   └─ DataStore (主题/玻璃/悬浮歌词)  │         ▼                            │
+│  NeteaseRepository (Cloud)           │  PlaybackService (Media3 ExoPlayer)  │
+│   ├─ SecureSessionStore (Keystore)   │  FloatingLyricsOverlayManager        │
+│   └─ NeteaseClient (OkHttp 直连)     │   └─ 状态栏悬浮歌词（暂停 5s 自动隐藏）│
+└──────────────────────────────────────┴──────────────────────────────────────┘
 ```
 
-### 从 v1.0 到 v2.1 的核心工程演进
+### 从 v1.0 到 v2.3 的核心工程演进
 
-| 维度 | v1.0（初始版本） | v2.1（当前重构版本） |
+| 维度 | v1.0（初始版本） | v2.3（当前版本） |
 | --- | --- | --- |
-| **UI 与架构** | XML View + 1150 行单 Activity 承载全部业务 | **Jetpack Compose + 标准 MVVM**，单向 `StateFlow` 驱动，本地/云端/播放彻底解耦 |
-| **高刷性能优化** | 裸 `Thread` + 列表滚动频繁触发 IO/重绘 | **独立 `PlaybackProgress` 流（消除 250ms 整页重组）** + **`loadThumbnail` 封面并发限流 & 负缓存** + **`drawWithCache` GPU 缓存 AGSL 背景** |
-| **曲库持久化** | `SharedPreferences` 拼接全量 JSON 字符串 | **Room 数据库 + 增量 Diff 同步**（冷启动秒读缓存，重扫保留收藏与播放统计） |
-| **云端能力** | 仅支持本地文件 | **网易云官方 WebView 直连登录**（无需自建后端）+ **Android Keystore (AES-256-GCM)** 加密会话 + 个人歌单、云端搜索、在线播放与同步歌词 |
-| **包体与测试** | 21.9 MB，无有效单测 | **9 项 JUnit 核心单测全绿**，R8 混淆与资源压缩后 Release 包仅 **6.23 MB（瘦身 71%）** |
+| **UI 与动效** | XML View + 1150 行单 Activity | **Jetpack Compose + 标准 MVVM**，全局统一 **Kyant `drawBackdrop` 实时光学液态玻璃**（独立调节 `0dp–24dp` 背景模糊与折射强度）+ **Mochi Compose** 弹簧阻尼、逐笔图标绘制与按钮长出菜单 |
+| **播放界面** | 固定布局播放器 | **类 Apple Music 液态玻璃播放页**：从底栏胶囊纯 GPU 展开、专辑封面流光弥散背景、点击封面 GPU 平滑缩至左上角切大字号歌词、系统音量滑块与 2 步歌词跳转确认 |
+| **高刷性能** | 裸 `Thread` 导致列表卡顿 | **隔离高频进度流** + **`loadThumbnail` & 20MB `ImageBitmap` LRU 封面缓存** + **纯 `graphicsLayer` 零重组卡片展开** + **消除冗余离屏拷贝**，实机（OnePlus Ace 5 Pro）120Hz 滚动掉帧率低至 **0.17%** |
+| **曲库持久化** | `SharedPreferences` 拼接 JSON | **Room 2.7 + 纯函数 `MusicSyncDiff` 增量同步**（冷启动秒读，重扫保留收藏与播放统计） |
+| **云端与歌词** | 仅支持本地文件 | **网易云官方 WebView 直连** + **Keystore AES-256-GCM 加密会话**，支持每日推荐、推荐歌单、热搜与全库搜索、8 档官方音质、热评/分页评论、本地曲目自动匹配云端双语歌词与**可定制状态栏悬浮歌词** |
+| **包体与测试** | 21.9 MB，无单测 | **13 项 JUnit 核心单测 100% 通过**，开启 R8 混淆与资源压缩后 Release 包仅 **6.92 MB（瘦身 68%）** |
 
 ---
 
 ## ✨ 核心功能亮点
 
-- **120Hz 滑动专项优化**：
-  - 将 250ms 播放进度流从 `LibraryUiState` 中完全剥离，仅在 2dp 迷你进度条与全屏播放器内部订阅，消除播放时 `LazyColumn` 每秒 4 次的无效重组；
-  - 封面解码升级为 Android 10+ `ContentResolver.loadThumbnail` 优先路径 + **20 MB `ImageBitmap` 直存 LRU 缓存**（首帧同步命中零闪烁）+ **无封面负缓存** + **`Semaphore(3)` 并发限流**；
-  - Android 13+ 原生 AGSL 流体背景改为 `drawWithCache` + `CompositingStrategy.Offscreen` 缓存绘制，彻底释放 120Hz 滚动帧预算。
-- **网易云音乐官方直连（无需自建服务器）**：
-  - 通过内置 `NeteaseLoginActivity`（WebView）直接加载官方登录页，支持移动版/桌面版一键切换；
-  - 登录态 Cookie 使用 **Android Keystore AES-256-GCM** 加密存储，退出登录即时清除凭证；
-  - 支持同步个人歌单、云端歌曲搜索、授权音源在线流式播放、远程封面 LRU 缓存及云端同步歌词。
-- **Media3 稳定后台播放**：基于 `ExoPlayer` 与 `MediaSessionService` 实现通知栏/锁屏联动、音频焦点管理、耳机拔出自动暂停及多循环模式切换。
-- **Room 增量曲库同步**：冷启动秒读本地缓存；全盘 `MediaStore` 扫描与 SAF 目录导入经由纯函数 `MusicSyncDiff` 计算差量，保留用户收藏与播放记录。
-- **全屏黑胶与同步歌词**：支持下拉跟手关闭、`playWhenReady` 驱动的平滑黑胶旋转，以及本地 `.lrc` / 云端同步滚动歌词（二分查找高亮 + 点击跳转）。
+- **全局可调光学液态玻璃（Crystal Liquid Glass）**：
+  - 基于单层 `LayerBackdrop` + `drawBackdrop(vibrancy + blur + lens + Highlight)`，在偏好设置中提供**「液态玻璃折射强度（0%–100%）」**与**「背景板模糊强度（0 dp–24 dp）」**双独立滑块，支持一键拉至 `0 dp` 零模糊纯净水晶玻璃或切换 `省电` 档关闭实时着色器；
+  - 全局统一顶栏、本地/云端分段胶囊、底部迷你播放条、播放队列、设置/音质/评论/悬浮歌词弹窗与提示胶囊，配合 `ThemeRevealHost` 离屏 `DstOut` 圆形波纹深浅色切换；
+  - 集成 `mochi-compose` 弹簧物理（`MochiSprings`）、本地/云端切换 0.5× 逐笔图标擦画（`MochiDrawIcon`）、按钮长出菜单（`MochiIconDropdown`）与云端歌单纯 GPU 卡片展开成页面。
+- **类 Apple Music 播放与同步歌词体验**：
+  - 点击底栏胶囊以纯 GPU `graphicsLayer` 弹性展开成全屏播放页（支持下拉跟手缩回）；
+  - 点击居中专辑大封面平滑缩飞至左上角缩略图位置，无缝切入左对齐大字号同步歌词（支持 `freeTrialInfo` 试听偏移对齐、LRC `[offset]` 校准、`±0.5s` 手动微调及防误触 2 步确认跳转）；
+  - 内置系统媒体音量条、居中音质快捷切换与深色高对比度 `···` 快捷菜单。
+- **自定义状态栏 / 悬浮歌词**：
+  - 自动读取系统状态栏高度（适配前置挖孔），支持自由开关、宽高/偏移/字号/背景透明度微调、锁定触摸穿透或解锁手拖定位；
+  - **暂停即静止**：暂停瞬间立刻冻结歌词滚动，连续暂停超过 5 秒自动平滑淡出隐藏，恢复播放自动重现。
+- **网易云音乐官方直连（零自建后端）**：
+  - 内置 `NeteaseLoginActivity`（WebView）直连登录，凭证经 **Android Keystore AES-256-GCM** 加密存储；
+  - 涵盖每日推荐 30 首、发现推荐歌单、个人全部歌单、热搜与单曲/歌单联网搜索、精彩/最新评论分页、红心同步与 8 档官方音质（标准 / 较高 / 极高 / 无损 / Hi-Res / 高清臻音 / 沉浸环绕声 / 超清母带）。
 
 ---
 
@@ -67,41 +72,42 @@
 
 ```text
 app/src/main/java/com/nexuspyr/musicpro/
-├── MusicProApplication.kt          # 应用级依赖容器（本地仓库、云端仓库、播放控制器）
-├── MainActivity.kt                 # 单 Activity 入口、权限/SAF/网易云登录与预测性返回链
+├── MusicProApplication.kt          # 应用级依赖容器（曲库、云端、播放控制、状态栏悬浮歌词）
+├── MainActivity.kt                 # 单 Activity 入口、Mini->FullPlayer GPU 展开、统一玻璃浮层与返回链
 ├── cloud/
 │   ├── SecureSessionStore.kt       # Android Keystore AES-256-GCM 会话加密存储
 │   ├── NeteaseCrypto.kt            # 纯 JVM WEAPI / EAPI 请求负载编码器
-│   ├── NeteaseModels.kt            # @Immutable 云端账号/歌单/曲目模型
+│   ├── NeteaseModels.kt            # @Immutable 云端账号/歌单/曲目/评论/8 档音质模型
 │   ├── NeteaseClient.kt            # OkHttp 官方直连客户端
-│   └── NeteaseRepository.kt        # 云端会话管理、歌单/搜索/歌词与远程封面 LRU 缓存
+│   └── NeteaseRepository.kt        # 云端会话、发现/搜索/评论/歌词与远程封面 LRU 缓存
 ├── data/
-│   ├── model/Models.kt             # @Immutable 领域模型
-│   ├── local/                      # Room (MusicDatabase, SongDao, SongEntity) + DataStore
+│   ├── model/Models.kt             # @Immutable 领域模型与玻璃/悬浮歌词配置
+│   ├── local/                      # Room (MusicDatabase, SongDao, SongEntity) + DataStore (UserPreferences)
 │   └── repository/                 # MusicRepository, MediaStoreScanner (loadThumbnail+LRU), MusicSyncDiff
-├── service/PlaybackService.kt      # Media3 MediaSessionService + ExoPlayer
-├── player/PlaybackController.kt    # 双状态流封装（低频 PlaybackUiState + 高频 PlaybackProgress）
+├── service/PlaybackService.kt      # Media3 MediaSessionService + ExoPlayer + AudioFocus/Noisy
+├── player/PlaybackController.kt    # 双状态流封装（低频 PlaybackUiState + 120ms 高频 PlaybackProgress）
 ├── ui/
-│   ├── theme/MusicProTheme.kt      # Material 3 + 自适应深浅色玻璃调色板 & 状态栏联动
-│   ├── glass/AgslBackdrop.kt       # GPU 缓存原生 AGSL 背景 + 安全毛玻璃容器
+│   ├── theme/                      # MusicProTheme (玻璃强度/模糊度联动) + ThemeRevealHost (圆形波纹切主题)
+│   ├── glass/AgslBackdrop.kt       # Kyant drawBackdrop 光学水晶玻璃容器 + liquidGlassCard + AGSL 背景
+│   ├── lyrics/FloatingLyricsOverlayManager.kt # 状态栏悬浮歌词控制器（暂停即停 + 5s 自动淡出）
 │   ├── components/CoverArt.kt      # 首帧同步命中缓存的本地/远程封面组件
 │   ├── viewmodel/LibraryViewModel.kt
 │   └── screen/                     # LibraryScreen, CloudScreen, PlayerScreen, NeteaseLoginActivity, SheetsAndDialogs
 └── util/
     ├── FormatUtils.kt              # 时长/体积格式化与录音过滤规则
-    └── LyricsParser.kt             # LRC 多时间戳解析与二分查找
+    └── LyricsParser.kt             # LRC 多时间戳/[offset]/双语译文解析与二分查找
 ```
 
 ---
 
-## 🧪 单元测试
+## 🧪 单元测试（13/13 通过）
 
 核心纯逻辑均已解耦 Android Framework，位于 `app/src/test/java/com/nexuspyr/musicpro/`：
 
-- `NeteaseCryptoTest`：验证 WEAPI（AES-CBC + RSA-1024）与 EAPI（MD5 + AES-ECB）编码确定性与结构往返。
-- `MusicSyncDiffTest`：验证全盘增量同步保留收藏/播放统计、跳过未变更行与 SAF 目录增量导入策略。
-- `LyricsParserTest`：验证 LRC 多时间标签拆分、排序、纯文本降级与二分查找定位。
-- `FormatUtilsTest`：验证时长/文件体积格式化及录音目录与短音频过滤规则。
+- `NeteaseCryptoTest`（3 项）：验证 WEAPI（AES-CBC + RSA-1024）与 EAPI（MD5 + AES-ECB）编码确定性与结构往返。
+- `MusicSyncDiffTest`（2 项）：验证全盘增量同步保留收藏/播放统计、跳过未变更行与 SAF 目录增量导入策略。
+- `LyricsParserTest`（4 项）：验证 LRC 多时间标签拆分、`[offset]` 时间偏移、双语译文合并与二分查找定位。
+- `FormatUtilsTest`（4 项）：验证时长/文件体积格式化及录音目录与短音频过滤规则。
 
 ---
 
@@ -111,6 +117,6 @@ app/src/main/java/com/nexuspyr/musicpro/
 # 运行全部 JVM 单元测试
 ./gradlew testDebugUnitTest
 
-# 打包 R8 混淆与资源压缩 Release APK（强烈推荐真机使用 Release 包体验 120Hz 满帧）
+# 打包 R8 混淆与资源压缩 Release APK（推荐真机使用 Release 包体验 120Hz 满帧）
 ./gradlew assembleRelease
 ```
