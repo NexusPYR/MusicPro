@@ -1,6 +1,7 @@
 package com.nexuspyr.musicpro
 
 import android.Manifest
+import android.app.Activity
 import android.content.BroadcastReceiver
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -9,7 +10,6 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.media.AudioManager
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -40,13 +40,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.lifecycleScope
 import com.nexuspyr.musicpro.data.model.Song
 import com.nexuspyr.musicpro.ui.glass.AgslAmbientBackdrop
 import com.nexuspyr.musicpro.ui.glass.blurSubtreeWhen
 import com.nexuspyr.musicpro.ui.screen.ConfirmBatchDeleteDialog
 import com.nexuspyr.musicpro.ui.screen.FullPlayerScreen
+import com.nexuspyr.musicpro.ui.screen.HomeTab
 import com.nexuspyr.musicpro.ui.screen.LibraryScreen
+import com.nexuspyr.musicpro.ui.screen.NeteaseLoginActivity
 import com.nexuspyr.musicpro.ui.screen.QueueBottomSheet
 import com.nexuspyr.musicpro.ui.screen.ScanOptionsDialog
 import com.nexuspyr.musicpro.ui.screen.SettingsBottomSheet
@@ -54,17 +55,12 @@ import com.nexuspyr.musicpro.ui.screen.SongDetailsDialog
 import com.nexuspyr.musicpro.ui.screen.SongOptionsBottomSheet
 import com.nexuspyr.musicpro.ui.theme.MusicProTheme
 import com.nexuspyr.musicpro.ui.viewmodel.LibraryViewModel
-import com.nexuspyr.musicpro.util.NcmUtils
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.io.File
 
 class MainActivity : ComponentActivity() {
 
     private val viewModel: LibraryViewModel by viewModels {
         val app = application as MusicProApplication
-        LibraryViewModel.Factory(app.repository, app.playbackController)
+        LibraryViewModel.Factory(app.repository, app.neteaseRepository, app.playbackController)
     }
 
     private var showScanDialogState = mutableStateOf(false)
@@ -109,10 +105,15 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private val ncmPickerLauncher = registerForActivityResult(
-        ActivityResultContracts.OpenDocument(),
-    ) { uri ->
-        if (uri != null) convertSelectedNcm(uri)
+    private val neteaseLoginLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val cookie = result.data?.getStringExtra(NeteaseLoginActivity.EXTRA_COOKIE).orEmpty()
+            if (cookie.isNotBlank()) {
+                viewModel.onNeteaseCookieCaptured(cookie)
+            }
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -129,7 +130,11 @@ class MainActivity : ComponentActivity() {
                     onRequestScan = { requestAudioPermissionsOrShowDialog() },
                     onDismissScanDialog = { showScanDialogState.value = false },
                     onPickFolder = { folderPickerLauncher.launch(null) },
-                    onPickNcm = { ncmPickerLauncher.launch(arrayOf("*/*")) },
+                    onLaunchNeteaseLogin = {
+                        neteaseLoginLauncher.launch(
+                            NeteaseLoginActivity.createIntent(this, clearCookies = false),
+                        )
+                    },
                     onCopyPath = { copyPathToClipboard(it) },
                 )
             }
@@ -158,30 +163,6 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun convertSelectedNcm(uri: Uri) {
-        lifecycleScope.launch {
-            val message = withContext(Dispatchers.IO) {
-                val outDir = File(getExternalFilesDir(null) ?: filesDir, "converted").apply { mkdirs() }
-                val outFile = File(outDir, "track_${System.currentTimeMillis()}.mp3")
-                val success = runCatching {
-                    contentResolver.openInputStream(uri)?.use { input ->
-                        outFile.outputStream().use { output ->
-                            NcmUtils.convertNcm(input, output)
-                        }
-                    } ?: false
-                }.getOrDefault(false)
-
-                if (success) {
-                    "NCM 解析成功，已导出至：${outFile.name}"
-                } else {
-                    outFile.delete()
-                    "所选文件不是标准 NCM 格式或加密版本暂不支持"
-                }
-            }
-            viewModel.emitMessage(message)
-        }
-    }
-
     private fun copyPathToClipboard(path: String) {
         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         clipboard.setPrimaryClip(ClipData.newPlainText("音频路径", path))
@@ -196,12 +177,14 @@ private fun MusicProRoot(
     onRequestScan: () -> Unit,
     onDismissScanDialog: () -> Unit,
     onPickFolder: () -> Unit,
-    onPickNcm: () -> Unit,
+    onLaunchNeteaseLogin: () -> Unit,
     onCopyPath: (String) -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val cloudState by viewModel.cloudState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
 
+    var activeTab by remember { mutableStateOf(HomeTab.LOCAL) }
     var showFullPlayer by remember { mutableStateOf(false) }
     var showQueueSheet by remember { mutableStateOf(false) }
     var showSettingsSheet by remember { mutableStateOf(false) }
@@ -215,10 +198,15 @@ private fun MusicProRoot(
         }
     }
 
-    // Predictive back gesture priority chain
-    BackHandler(enabled = showFullPlayer || state.isMultiSelectMode || state.isSearchExpanded) {
+    BackHandler(
+        enabled = showFullPlayer ||
+            (activeTab == HomeTab.CLOUD && cloudState.selectedPlaylist != null) ||
+            state.isMultiSelectMode ||
+            state.isSearchExpanded,
+    ) {
         when {
             showFullPlayer -> showFullPlayer = false
+            activeTab == HomeTab.CLOUD && cloudState.selectedPlaylist != null -> viewModel.closeCloudPlaylist()
             state.isMultiSelectMode -> viewModel.exitMultiSelect()
             state.isSearchExpanded -> viewModel.toggleSearchExpanded(false)
         }
@@ -229,12 +217,18 @@ private fun MusicProRoot(
             modifier = Modifier
                 .fillMaxSize()
                 .blurSubtreeWhen(active = showFullPlayer),
-            animate = !showFullPlayer,
         )
 
         LibraryScreen(
+            activeTab = activeTab,
+            onTabChange = { activeTab = it },
             state = state,
-            loadCover = { id, uri, px -> viewModel.loadCover(id, uri, px) },
+            cloudState = cloudState,
+            progressFlow = viewModel.playbackProgress,
+            getCachedLocalCover = viewModel::getCachedLocalCover,
+            loadLocalCover = viewModel::loadLocalCover,
+            getCachedRemoteCover = viewModel::getCachedRemoteCover,
+            loadRemoteCover = viewModel::loadRemoteCover,
             onScanClick = onRequestScan,
             onSettingsClick = { showSettingsSheet = true },
             onSearchExpand = { viewModel.toggleSearchExpanded(it) },
@@ -260,6 +254,14 @@ private fun MusicProRoot(
             onTogglePlayPause = { viewModel.togglePlayPause() },
             onSkipNext = { viewModel.playbackController.skipNext() },
             onOpenQueue = { showQueueSheet = true },
+            onCloudLoginClick = onLaunchNeteaseLogin,
+            onCloudRefreshClick = { viewModel.restoreNeteaseSession() },
+            onCloudLogoutClick = { viewModel.logoutNetease() },
+            onCloudSearchQueryChange = { viewModel.updateCloudSearchQuery(it) },
+            onCloudSearchSubmit = { viewModel.executeCloudSearch() },
+            onOpenCloudPlaylist = { viewModel.openCloudPlaylist(it) },
+            onCloseCloudPlaylist = { viewModel.closeCloudPlaylist() },
+            onPlayCloudTrack = { viewModel.playCloudTrack(it) },
             modifier = Modifier.blurSubtreeWhen(active = showFullPlayer),
         )
 
@@ -270,9 +272,13 @@ private fun MusicProRoot(
         ) {
             FullPlayerScreen(
                 playback = state.playback,
+                progressFlow = viewModel.playbackProgress,
                 currentSong = state.currentSong,
-                loadCover = { id, uri, px -> viewModel.loadCover(id, uri, px) },
-                loadLyrics = { song -> viewModel.loadLyrics(song) },
+                getCachedLocalCover = viewModel::getCachedLocalCover,
+                loadLocalCover = viewModel::loadLocalCover,
+                getCachedRemoteCover = viewModel::getCachedRemoteCover,
+                loadRemoteCover = viewModel::loadRemoteCover,
+                loadLyrics = viewModel::loadCurrentLyrics,
                 onDismiss = { showFullPlayer = false },
                 onTogglePlayPause = { viewModel.togglePlayPause() },
                 onSkipPrevious = { viewModel.playbackController.skipPrevious() },
@@ -307,13 +313,19 @@ private fun MusicProRoot(
         SettingsBottomSheet(
             settings = state.settings,
             lastScan = state.lastScanSummary,
+            neteaseAccount = cloudState.account,
             onThemeChange = { viewModel.setThemeMode(it) },
             onPauseOnUnplugChange = { viewModel.setPauseOnUnplug(it) },
             onAutoResumeChange = { viewModel.setAutoResumeOnFocus(it) },
             onExcludeRecordingsChange = { viewModel.setExcludeRecordings(it) },
-            onConvertNcmClick = {
+            onNeteaseLoginClick = {
                 showSettingsSheet = false
-                onPickNcm()
+                activeTab = HomeTab.CLOUD
+                onLaunchNeteaseLogin()
+            },
+            onNeteaseLogoutClick = {
+                showSettingsSheet = false
+                viewModel.logoutNetease()
             },
             onDismiss = { showSettingsSheet = false },
         )

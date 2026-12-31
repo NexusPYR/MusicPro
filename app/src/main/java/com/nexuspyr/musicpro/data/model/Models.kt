@@ -1,7 +1,9 @@
 package com.nexuspyr.musicpro.data.model
 
 import android.net.Uri
+import androidx.compose.runtime.Immutable
 
+@Immutable
 data class Song(
     val id: Long,
     val title: String,
@@ -40,6 +42,7 @@ enum class RepeatMode(val label: String) {
     }
 }
 
+@Immutable
 data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val pauseOnUnplug: Boolean = true,
@@ -48,6 +51,7 @@ data class AppSettings(
     val excludeRecordings: Boolean = true,
 )
 
+@Immutable
 data class ScanSummary(
     val totalCount: Int,
     val addedCount: Int,

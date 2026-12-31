@@ -1,6 +1,5 @@
 package com.nexuspyr.musicpro.ui.components
 
-import android.graphics.Bitmap
 import android.net.Uri
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -21,8 +20,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -32,40 +31,54 @@ import com.nexuspyr.musicpro.ui.theme.LocalGlassPalette
 fun CoverArt(
     songId: Long?,
     uri: Uri?,
-    loadCover: suspend (Long, Uri, Int) -> Bitmap?,
+    getCachedCover: (Long, Int) -> ImageBitmap?,
+    loadCover: suspend (Long, Uri, Int) -> ImageBitmap?,
     modifier: Modifier = Modifier,
+    remoteUrl: String? = null,
+    getCachedRemote: ((String, Int) -> ImageBitmap?)? = null,
+    loadRemote: (suspend (String, Int) -> ImageBitmap?)? = null,
     shape: Shape = RoundedCornerShape(12.dp),
-    targetPx: Int = 256,
-    iconSize: Dp = 24.dp,
+    targetPx: Int = 192,
+    iconSize: Dp = 22.dp,
 ) {
     val palette = LocalGlassPalette.current
-    var bitmap by remember(songId, uri) { mutableStateOf<Bitmap?>(null) }
-
-    LaunchedEffect(songId, uri) {
-        bitmap = if (songId != null && uri != null && uri != Uri.EMPTY) {
-            loadCover(songId, uri, targetPx)
-        } else {
-            null
+    val initialImage = remember(songId, remoteUrl, targetPx) {
+        when {
+            !remoteUrl.isNullOrBlank() && getCachedRemote != null -> getCachedRemote(remoteUrl, targetPx)
+            songId != null -> getCachedCover(songId, targetPx)
+            else -> null
         }
+    }
+    var image by remember(songId, uri, remoteUrl, targetPx) { mutableStateOf(initialImage) }
+
+    LaunchedEffect(songId, uri, remoteUrl, targetPx) {
+        if (image != null) return@LaunchedEffect
+        image = when {
+            !remoteUrl.isNullOrBlank() && loadRemote != null -> loadRemote(remoteUrl, targetPx)
+            songId != null && uri != null && uri != Uri.EMPTY -> loadCover(songId, uri, targetPx)
+            else -> null
+        }
+    }
+
+    val placeholderBrush = remember(palette.accent, palette.bgMid) {
+        Brush.linearGradient(
+            colors = listOf(
+                palette.accent.copy(alpha = 0.28f),
+                palette.bgMid.copy(alpha = 0.75f),
+            ),
+        )
     }
 
     Box(
         modifier = modifier
             .clip(shape)
-            .background(
-                Brush.linearGradient(
-                    colors = listOf(
-                        palette.accent.copy(alpha = 0.28f),
-                        palette.bgMid.copy(alpha = 0.75f),
-                    ),
-                ),
-            ),
+            .background(placeholderBrush),
         contentAlignment = Alignment.Center,
     ) {
-        val loaded = bitmap
-        if (loaded != null && !loaded.isRecycled) {
+        val loaded = image
+        if (loaded != null) {
             Image(
-                bitmap = loaded.asImageBitmap(),
+                bitmap = loaded,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),

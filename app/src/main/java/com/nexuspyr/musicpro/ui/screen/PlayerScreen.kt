@@ -1,6 +1,5 @@
 package com.nexuspyr.musicpro.ui.screen
 
-import android.graphics.Bitmap
 import android.net.Uri
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
@@ -62,6 +61,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
@@ -70,23 +70,30 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nexuspyr.musicpro.data.model.RepeatMode
 import com.nexuspyr.musicpro.data.model.Song
+import com.nexuspyr.musicpro.player.PlaybackProgress
 import com.nexuspyr.musicpro.player.PlaybackUiState
 import com.nexuspyr.musicpro.ui.components.CoverArt
 import com.nexuspyr.musicpro.ui.theme.LocalGlassPalette
 import com.nexuspyr.musicpro.util.FormatUtils
 import com.nexuspyr.musicpro.util.LyricsParser
 import com.nexuspyr.musicpro.util.ParsedLyrics
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 @Composable
 fun FullPlayerScreen(
     playback: PlaybackUiState,
+    progressFlow: StateFlow<PlaybackProgress>,
     currentSong: Song?,
-    loadCover: suspend (Long, Uri, Int) -> Bitmap?,
-    loadLyrics: suspend (Song) -> ParsedLyrics,
+    getCachedLocalCover: (Long, Int) -> ImageBitmap?,
+    loadLocalCover: suspend (Long, Uri, Int) -> ImageBitmap?,
+    getCachedRemoteCover: (String, Int) -> ImageBitmap?,
+    loadRemoteCover: suspend (String, Int) -> ImageBitmap?,
+    loadLyrics: suspend (Song?, Long?) -> ParsedLyrics,
     onDismiss: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onSkipPrevious: () -> Unit,
@@ -100,13 +107,13 @@ fun FullPlayerScreen(
     val palette = LocalGlassPalette.current
     val scope = rememberCoroutineScope()
     val dragOffsetY = remember { Animatable(0f) }
+    val progress by progressFlow.collectAsStateWithLifecycle()
 
     var showLyrics by remember { mutableStateOf(false) }
-    var lyrics by remember(currentSong?.id) { mutableStateOf(ParsedLyrics(emptyList(), false)) }
+    var lyrics by remember(playback.currentMediaId) { mutableStateOf(ParsedLyrics(emptyList(), false)) }
     var isSeeking by remember { mutableStateOf(false) }
     var sliderDragMs by remember { mutableFloatStateOf(0f) }
 
-    // Stable angle driven by playWhenReady so seeking/rebuffering never freezes or resets the vinyl
     val vinylRotation = remember { Animatable(0f) }
     LaunchedEffect(playback.playWhenReady) {
         if (playback.playWhenReady) {
@@ -122,8 +129,8 @@ fun FullPlayerScreen(
         }
     }
 
-    LaunchedEffect(currentSong?.id) {
-        lyrics = if (currentSong != null) loadLyrics(currentSong) else ParsedLyrics(emptyList(), false)
+    LaunchedEffect(playback.currentMediaId) {
+        lyrics = loadLyrics(currentSong, playback.currentCloudSongId)
     }
 
     val scrimAlpha = (1f - (dragOffsetY.value / 700f)).coerceIn(0.25f, 1f)
@@ -160,7 +167,6 @@ fun FullPlayerScreen(
                 .padding(horizontal = 24.dp, vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            // Top bar
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -175,7 +181,7 @@ fun FullPlayerScreen(
                     )
                 }
                 Text(
-                    text = if (showLyrics) "同步歌词" else "正在播放",
+                    text = if (showLyrics) "同步歌词" else if (playback.currentCloudSongId != null) "网易云正在播放" else "正在播放",
                     color = palette.textSecondary,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
@@ -191,7 +197,6 @@ fun FullPlayerScreen(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Vinyl disc OR synced LRC lyrics pane
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -203,7 +208,7 @@ fun FullPlayerScreen(
                     if (lyricsVisible) {
                         LyricsPane(
                             lyrics = lyrics,
-                            positionMs = playback.positionMs,
+                            positionMs = progress.positionMs,
                             onLineTap = { timeMs ->
                                 if (lyrics.isSynced) onSeekTo(timeMs)
                             },
@@ -212,8 +217,12 @@ fun FullPlayerScreen(
                         VinylArtwork(
                             songId = playback.currentSongId,
                             uri = playback.currentUri,
+                            remoteUrl = playback.currentCoverUrl,
                             rotationDegrees = vinylRotation.value,
-                            loadCover = loadCover,
+                            getCachedLocalCover = getCachedLocalCover,
+                            loadLocalCover = loadLocalCover,
+                            getCachedRemoteCover = getCachedRemoteCover,
+                            loadRemoteCover = loadRemoteCover,
                         )
                     }
                 }
@@ -221,7 +230,6 @@ fun FullPlayerScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Track info + favorite
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -257,9 +265,8 @@ fun FullPlayerScreen(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // Seek bar
-            val durationMs = playback.durationMs.coerceAtLeast(1L)
-            val displayPosMs = if (isSeeking) sliderDragMs.toLong() else playback.positionMs
+            val durationMs = progress.durationMs.coerceAtLeast(1L)
+            val displayPosMs = if (isSeeking) sliderDragMs.toLong() else progress.positionMs
             Slider(
                 value = displayPosMs.toFloat().coerceIn(0f, durationMs.toFloat()),
                 onValueChange = { value ->
@@ -288,7 +295,7 @@ fun FullPlayerScreen(
                     fontSize = 12.sp,
                 )
                 Text(
-                    text = FormatUtils.formatDuration(playback.durationMs),
+                    text = FormatUtils.formatDuration(progress.durationMs),
                     color = palette.textSecondary,
                     fontSize = 12.sp,
                 )
@@ -296,7 +303,6 @@ fun FullPlayerScreen(
 
             Spacer(modifier = Modifier.height(18.dp))
 
-            // Transport controls
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -359,27 +365,36 @@ fun FullPlayerScreen(
 private fun VinylArtwork(
     songId: Long?,
     uri: Uri?,
+    remoteUrl: String?,
     rotationDegrees: Float,
-    loadCover: suspend (Long, Uri, Int) -> Bitmap?,
+    getCachedLocalCover: (Long, Int) -> ImageBitmap?,
+    loadLocalCover: suspend (Long, Uri, Int) -> ImageBitmap?,
+    getCachedRemoteCover: (String, Int) -> ImageBitmap?,
+    loadRemoteCover: suspend (String, Int) -> ImageBitmap?,
 ) {
     val palette = LocalGlassPalette.current
+    val vinylBrush = remember {
+        Brush.radialGradient(
+            colors = listOf(Color(0xFF2B2E36), Color(0xFF101218), Color(0xFF1D2028)),
+        )
+    }
     Box(
         modifier = Modifier
             .size(276.dp)
             .graphicsLayer { rotationZ = rotationDegrees }
             .clip(CircleShape)
-            .background(
-                Brush.radialGradient(
-                    colors = listOf(Color(0xFF2B2E36), Color(0xFF101218), Color(0xFF1D2028)),
-                ),
-            )
+            .background(vinylBrush)
             .border(2.dp, palette.borderTop, CircleShape),
         contentAlignment = Alignment.Center,
     ) {
         CoverArt(
             songId = songId,
             uri = uri,
-            loadCover = loadCover,
+            getCachedCover = getCachedLocalCover,
+            loadCover = loadLocalCover,
+            remoteUrl = remoteUrl,
+            getCachedRemote = getCachedRemoteCover,
+            loadRemote = loadRemoteCover,
             modifier = Modifier
                 .size(188.dp)
                 .border(3.dp, Color(0xFF0D0F14), CircleShape),
@@ -407,7 +422,7 @@ private fun LyricsPane(
     if (lyrics.lines.isEmpty()) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text(
-                text = "暂无同目录 .lrc 歌词文件\n点击返回黑胶封面",
+                text = "暂无同步歌词\n点击返回黑胶封面",
                 color = palette.textSecondary,
                 fontSize = 14.sp,
                 textAlign = TextAlign.Center,

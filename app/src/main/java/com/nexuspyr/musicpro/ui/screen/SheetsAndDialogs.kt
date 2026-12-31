@@ -18,6 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloudQueue
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Favorite
@@ -26,7 +27,6 @@ import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Transform
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -48,6 +48,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.nexuspyr.musicpro.cloud.NeteaseAccount
 import com.nexuspyr.musicpro.data.model.AppSettings
 import com.nexuspyr.musicpro.data.model.ScanSummary
 import com.nexuspyr.musicpro.data.model.Song
@@ -97,7 +98,7 @@ fun QueueBottomSheet(
                         .heightIn(max = 380.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    itemsIndexed(queue, key = { index, item -> "${item.id}_$index" }) { index, item ->
+                    itemsIndexed(queue, key = { index, item -> "${item.mediaId}_$index" }) { index, item ->
                         val isCurrent = index == currentIndex
                         Row(
                             modifier = Modifier
@@ -154,11 +155,13 @@ fun QueueBottomSheet(
 fun SettingsBottomSheet(
     settings: AppSettings,
     lastScan: ScanSummary?,
+    neteaseAccount: NeteaseAccount?,
     onThemeChange: (ThemeMode) -> Unit,
     onPauseOnUnplugChange: (Boolean) -> Unit,
     onAutoResumeChange: (Boolean) -> Unit,
     onExcludeRecordingsChange: (Boolean) -> Unit,
-    onConvertNcmClick: () -> Unit,
+    onNeteaseLoginClick: () -> Unit,
+    onNeteaseLogoutClick: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val palette = LocalGlassPalette.current
@@ -218,14 +221,26 @@ fun SettingsBottomSheet(
             )
 
             Spacer(modifier = Modifier.height(10.dp))
-            OutlinedButton(
-                onClick = onConvertNcmClick,
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(14.dp),
-            ) {
-                Icon(Icons.Rounded.Transform, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("选择并解析本地 .ncm 加密音频")
+            if (neteaseAccount == null) {
+                OutlinedButton(
+                    onClick = onNeteaseLoginClick,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                ) {
+                    Icon(Icons.Rounded.CloudQueue, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("连接网易云音乐账号（官方直连）")
+                }
+            } else {
+                OutlinedButton(
+                    onClick = onNeteaseLogoutClick,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                ) {
+                    Icon(Icons.Rounded.CloudQueue, contentDescription = null, tint = palette.danger, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("退出网易云账号（${neteaseAccount.nickname}）", color = palette.danger)
+                }
             }
 
             if (lastScan != null) {

@@ -1,7 +1,7 @@
 package com.nexuspyr.musicpro.data.repository
 
-import android.graphics.Bitmap
 import android.net.Uri
+import androidx.compose.ui.graphics.ImageBitmap
 import com.nexuspyr.musicpro.data.local.SongDao
 import com.nexuspyr.musicpro.data.local.SongEntity
 import com.nexuspyr.musicpro.data.local.UserPreferences
@@ -27,10 +27,6 @@ class MusicRepository(
 
     val settingsFlow: Flow<AppSettings> = preferences.settingsFlow
 
-    /**
-     * Full device MediaStore scan merged incrementally into Room while preserving
-     * user favorites and play history.
-     */
     suspend fun syncDeviceLibrary(): ScanSummary {
         val start = System.currentTimeMillis()
         val settings = preferences.settingsFlow.first()
@@ -39,7 +35,6 @@ class MusicRepository(
             excludeRecordings = settings.excludeRecordings,
         )
         val existing = songDao.getAllSongsSnapshot().map { it.toCachedState() }
-        // Only remove stale MediaStore rows (positive IDs), keep user-imported SAF rows
         val existingMediaStore = existing.filter { it.id > 0L }
         val diff = MusicSyncDiff.compute(
             existing = existingMediaStore,
@@ -63,9 +58,6 @@ class MusicRepository(
         )
     }
 
-    /**
-     * Incremental SAF folder import (additive; never deletes existing device tracks).
-     */
     suspend fun importFolder(treeUri: Uri): ScanSummary {
         val start = System.currentTimeMillis()
         val settings = preferences.settingsFlow.first()
@@ -114,8 +106,11 @@ class MusicRepository(
         songDao.recordPlayback(songId, System.currentTimeMillis())
     }
 
-    suspend fun loadCover(songId: Long, uri: Uri, targetPx: Int = 512): Bitmap? =
-        scanner.loadCoverBitmap(songId, uri, targetPx)
+    fun getCachedCover(songId: Long, targetPx: Int): ImageBitmap? =
+        scanner.getCachedCover(songId, targetPx)
+
+    suspend fun loadCover(songId: Long, uri: Uri, targetPx: Int = 256): ImageBitmap? =
+        scanner.loadCoverImage(songId, uri, targetPx)
 
     suspend fun loadLyrics(song: Song): ParsedLyrics {
         val raw = scanner.loadRawLyrics(song.filePath)

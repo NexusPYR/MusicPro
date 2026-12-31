@@ -1,6 +1,8 @@
 package com.nexuspyr.musicpro
 
 import android.app.Application
+import com.nexuspyr.musicpro.cloud.NeteaseRepository
+import com.nexuspyr.musicpro.cloud.SecureSessionStore
 import com.nexuspyr.musicpro.data.local.MusicDatabase
 import com.nexuspyr.musicpro.data.local.UserPreferences
 import com.nexuspyr.musicpro.data.repository.MediaStoreScanner
@@ -18,6 +20,9 @@ class MusicProApplication : Application() {
     lateinit var repository: MusicRepository
         private set
 
+    lateinit var neteaseRepository: NeteaseRepository
+        private set
+
     lateinit var playbackController: PlaybackController
         private set
 
@@ -31,9 +36,12 @@ class MusicProApplication : Application() {
             scanner = scanner,
             preferences = preferences,
         )
+        neteaseRepository = NeteaseRepository(
+            sessionStore = SecureSessionStore(this),
+        )
         playbackController = PlaybackController(
             context = this,
-            onSongStarted = { songId ->
+            onLocalSongStarted = { songId ->
                 appScope.launch { repository.recordPlayback(songId) }
             },
         )

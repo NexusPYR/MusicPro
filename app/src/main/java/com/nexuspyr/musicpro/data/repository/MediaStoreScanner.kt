@@ -9,23 +9,37 @@ import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
 import android.util.LruCache
+import android.util.Size
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.documentfile.provider.DocumentFile
 import com.nexuspyr.musicpro.util.FormatUtils
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 
 class MediaStoreScanner(private val context: Context) {
 
-    // Bounded 16 MB in-memory LRU cache for decoded album covers
-    private val coverCache = object : LruCache<Long, Bitmap>(16 * 1024) {
-        override fun sizeOf(key: Long, value: Bitmap): Int = (value.byteCount / 1024).coerceAtLeast(1)
+    // Bounded 20 MB in-memory LRU cache storing Compose ImageBitmap directly (avoids repeated wrapping)
+    private val coverCache = object : LruCache<String, ImageBitmap>(20 * 1024) {
+        override fun sizeOf(key: String, value: ImageBitmap): Int =
+            ((value.width * value.height * 4) / 1024).coerceAtLeast(1)
     }
+
+    // Negative cache prevents repeatedly opening MediaMetadataRetriever on tracks without covers
+    private val missingCoverIds = ConcurrentHashMap.newKeySet<Long>()
+
+    // Limits parallel native thumbnail / retriever IO during 120Hz LazyColumn fling
+    private val decodeSemaphore = Semaphore(permits = 3)
 
     suspend fun scanDeviceAudio(
         minDurationSec: Int,
         excludeRecordings: Boolean,
     ): List<ScannedTrackRecord> = withContext(Dispatchers.IO) {
+        missingCoverIds.clear()
         val collection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
         } else {
@@ -161,7 +175,6 @@ class MediaStoreScanner(private val context: Context) {
                 return null
             }
 
-            // Negative hash space avoids collision with positive MediaStore _IDs
             val stableId = -(file.uri.toString().hashCode().toLong().and(0x7FFFFFFFL) + 1L)
             ScannedTrackRecord(
                 id = stableId,
@@ -181,27 +194,55 @@ class MediaStoreScanner(private val context: Context) {
         }
     }
 
-    suspend fun loadCoverBitmap(songId: Long, uri: Uri, targetPx: Int = 512): Bitmap? {
-        coverCache.get(songId)?.let { return it }
-        return withContext(Dispatchers.IO) {
-            val retriever = MediaMetadataRetriever()
-            try {
-                retriever.setDataSource(context, uri)
-                val embedded = retriever.embeddedPicture ?: return@withContext null
-                val bitmap = decodeSampledBitmap(embedded, targetPx) ?: return@withContext null
-                coverCache.put(songId, bitmap)
-                bitmap
-            } catch (_: Exception) {
-                null
-            } finally {
-                runCatching { retriever.release() }
+    fun getCachedCover(songId: Long, targetPx: Int): ImageBitmap? {
+        return coverCache.get("$songId:$targetPx")
+    }
+
+    suspend fun loadCoverImage(songId: Long, uri: Uri, targetPx: Int = 256): ImageBitmap? {
+        val key = "$songId:$targetPx"
+        coverCache.get(key)?.let { return it }
+        if (songId in missingCoverIds) return null
+
+        return decodeSemaphore.withPermit {
+            coverCache.get(key)?.let { return@withPermit it }
+            if (songId in missingCoverIds) return@withPermit null
+
+            withContext(Dispatchers.IO) {
+                val bitmap = loadViaSystemThumbnail(uri, targetPx)
+                    ?: loadViaMetadataRetriever(uri, targetPx)
+                if (bitmap != null) {
+                    val img = bitmap.asImageBitmap()
+                    coverCache.put(key, img)
+                    img
+                } else {
+                    missingCoverIds.add(songId)
+                    null
+                }
             }
         }
     }
 
-    /**
-     * Reads sidecar `.lrc` file matching the audio file path if present.
-     */
+    private fun loadViaSystemThumbnail(uri: Uri, targetPx: Int): Bitmap? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
+        if (uri.scheme != "content") return null
+        return runCatching {
+            context.contentResolver.loadThumbnail(uri, Size(targetPx, targetPx), null)
+        }.getOrNull()
+    }
+
+    private fun loadViaMetadataRetriever(uri: Uri, targetPx: Int): Bitmap? {
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(context, uri)
+            val embedded = retriever.embeddedPicture ?: return null
+            decodeSampledBitmap(embedded, targetPx)
+        } catch (_: Exception) {
+            null
+        } finally {
+            runCatching { retriever.release() }
+        }
+    }
+
     suspend fun loadRawLyrics(filePath: String): String? = withContext(Dispatchers.IO) {
         if (filePath.isBlank()) return@withContext null
         runCatching {
