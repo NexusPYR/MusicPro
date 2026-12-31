@@ -244,6 +244,7 @@ fun SettingsOverlaySheet(
     neteaseAccount: NeteaseAccount?,
     onThemeChange: (ThemeMode, Offset) -> Unit,
     onGlassIntensityChange: (Float) -> Unit,
+    onGlassBlurChange: (Float) -> Unit,
     onPauseOnUnplugChange: (Boolean) -> Unit,
     onAutoResumeChange: (Boolean) -> Unit,
     onExcludeRecordingsChange: (Boolean) -> Unit,
@@ -261,10 +262,17 @@ fun SettingsOverlaySheet(
     val themeSegBoundsRef = remember { object { var rect: Rect? = null } }
     val intensityPct = (settings.glassIntensity.coerceIn(0f, 1f) * 100f).toInt()
     val intensityLabel = when {
-        settings.glassIntensity <= 0.08f -> "省电关闭 · $intensityPct%"
-        settings.glassIntensity < 0.45f -> "柔和磨砂 · $intensityPct%"
+        settings.glassIntensity <= 0.05f -> "省电关闭 · $intensityPct%"
+        settings.glassIntensity < 0.45f -> "柔和折射 · $intensityPct%"
         settings.glassIntensity < 0.76f -> "均衡折射 · $intensityPct%"
-        else -> "通透强折射 · $intensityPct%"
+        else -> "极致折射 · $intensityPct%"
+    }
+    val blurDpDisplay = (settings.glassBlur.coerceIn(0f, 1f) * 24f).toInt()
+    val blurLabel = when {
+        settings.glassBlur <= 0.02f -> "0 dp · 纯净水晶"
+        settings.glassBlur < 0.25f -> "${blurDpDisplay} dp · 极致通透"
+        settings.glassBlur < 0.60f -> "${blurDpDisplay} dp · 轻柔磨砂"
+        else -> "${blurDpDisplay} dp · 经典毛玻璃"
     }
 
     Box(
@@ -359,7 +367,7 @@ fun SettingsOverlaySheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("液态玻璃强度", color = palette.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                Text("液态玻璃折射强度", color = palette.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                 Text(
                     text = intensityLabel,
                     color = palette.accent,
@@ -395,6 +403,63 @@ fun SettingsOverlaySheet(
                             .mochiPressDeform(scale = 0.94f)
                             .liquidGlassCard(cornerRadius = null, highlighted = active)
                             .clickable { onGlassIntensityChange(value) }
+                            .padding(vertical = 6.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = label,
+                            color = if (active) palette.accent else palette.textSecondary,
+                            fontSize = 12.sp,
+                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // Backdrop Gaussian Blur Slider + Quick Presets (0dp Crystal Clear -> 24dp Frosted)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("背景板模糊强度", color = palette.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                Text(
+                    text = blurLabel,
+                    color = palette.accent,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+            MochiSlider(
+                value = settings.glassBlur.coerceIn(0f, 1f),
+                onValueChange = onGlassBlurChange,
+                valueRange = 0f..1f,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 4.dp),
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                val blurPresets = remember {
+                    listOf(
+                        "零模糊" to 0f,
+                        "水晶" to 0.12f,
+                        "柔和" to 0.42f,
+                        "磨砂" to 0.85f,
+                    )
+                }
+                blurPresets.forEach { (label, value) ->
+                    val active = kotlin.math.abs(settings.glassBlur - value) < 0.07f
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .mochiPressDeform(scale = 0.94f)
+                            .liquidGlassCard(cornerRadius = null, highlighted = active)
+                            .clickable { onGlassBlurChange(value) }
                             .padding(vertical = 6.dp),
                         contentAlignment = Alignment.Center,
                     ) {

@@ -8,6 +8,7 @@ import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -22,16 +23,25 @@ import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.kyant.backdrop.backdrops.LayerBackdrop
+import com.kyant.backdrop.drawBackdrop
+import com.kyant.backdrop.effects.blur
+import com.kyant.backdrop.effects.lens
+import com.kyant.backdrop.effects.vibrancy
+import com.kyant.backdrop.highlight.Highlight
+import com.nexuspyr.musicpro.ui.theme.LocalGlassBlur
 import com.nexuspyr.musicpro.ui.theme.LocalGlassIntensity
 import com.nexuspyr.musicpro.ui.theme.LocalGlassPalette
 import ui.feice.mochi.basic.MochiSegmentedColors
 import ui.feice.mochi.basic.MochiSegmentedDefaults
-import ui.feice.mochi.effect.glass.LocalMochiBackdrop
-import ui.feice.mochi.effect.glass.MochiGlassSurface
+import ui.feice.mochi.effect.glass.LocalMochiGlassDark
 import ui.feice.mochi.shape.MochiCapsule
 import ui.feice.mochi.shape.MochiRoundedRectangle
 import ui.feice.mochi.theme.MochiGlass
 import ui.feice.mochi.theme.MochiGlassDefaults
+
+/** Single shared Kyant LayerBackdrop feeding all Crystal Liquid Glass surfaces with zero double-capture. */
+val LocalCrystalBackdrop = compositionLocalOf<LayerBackdrop?> { null }
 
 private const val AMBIENT_MESH_AGSL = """
     uniform float2 iResolution;
@@ -60,7 +70,7 @@ private const val AMBIENT_MESH_AGSL = """
 
 /**
  * Hardware-accelerated AGSL ambient mesh backdrop without redundant Offscreen layer allocation.
- * Provides rich gradients for Mochi Liquid Glass surfaces to refract at minimal GPU cost.
+ * Provides rich gradients for Liquid Glass surfaces to refract at minimal GPU cost.
  */
 @Composable
 fun AgslAmbientBackdrop(
@@ -92,10 +102,12 @@ fun AgslAmbientBackdrop(
 }
 
 /**
- * Global optical Liquid Glass surface synchronized with [LocalGlassIntensity]:
- * - intensity <= 0.08f: zero-shader lightweight frosted glass (power-saving / ultra-fast mode)
- * - 0.08f < intensity < 0.76f: live MochiGlassSurface optical refraction + balanced translucent veil
- * - intensity >= 0.76f: Thick optical refraction + crystal-clear glass + vivid specular edge gleam
+ * Crystal Optical Liquid Glass surface powered directly by Kyant `drawBackdrop` on API 33+,
+ * giving independent, real-time control over:
+ * - [LocalGlassIntensity] (0%..100%): optical lens refraction depth, edge curvature,
+ *   RGB chromatic dispersion, and specular rim highlight.
+ * - [LocalGlassBlur] (0%..100%): Gaussian backdrop blur radius from 0dp (pure razor-sharp
+ *   crystal water-droplet glass with zero blur) up to 24dp (classic thick frosted glass).
  */
 @Composable
 fun GlassSurface(
@@ -109,55 +121,84 @@ fun GlassSurface(
     contentAlignment: Alignment = Alignment.Center,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    val backdrop = LocalMochiBackdrop.current
+    val backdropLayer = LocalCrystalBackdrop.current
     val palette = LocalGlassPalette.current
+    val forceDarkGlass = LocalMochiGlassDark.current
+    val isDarkGlass = palette.isDark || forceDarkGlass
     val intensity = LocalGlassIntensity.current.coerceIn(0f, 1f)
+    val blurLevel = LocalGlassBlur.current.coerceIn(0f, 1f)
     val shape = remember(cornerRadius) {
         cornerRadius?.let { MochiRoundedRectangle(it) } ?: MochiCapsule
     }
 
-    if (useLiveLiquidGlass && backdrop != null && intensity > 0.08f) {
-        val effectiveMaterial = if (intensity >= 0.76f) MochiGlassDefaults.Thick else material
-        // Higher intensity -> clearer glass with sharper specular rim; lower intensity -> calmer veil
-        val veilAlpha = if (palette.isDark) {
-            (0.42f * (1f - intensity)).coerceIn(0.03f, 0.42f)
+    if (useLiveLiquidGlass && backdropLayer != null && intensity > 0.05f && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        val isModalSheet = material == MochiGlassDefaults.Thick
+        // Keep tint ultra-clean at 0% blur so crystal glass truly shows sharp optical refraction!
+        val surfaceTint = backgroundColor ?: if (isDarkGlass) {
+            val baseA = if (isModalSheet) 0.24f else 0.07f
+            val blurBoost = if (isModalSheet) 0.36f else 0.22f
+            Color(0xFF0C1526).copy(alpha = (baseA + blurBoost * blurLevel).coerceIn(0.05f, 0.72f))
         } else {
-            (0.48f * (1f - intensity)).coerceIn(0.04f, 0.48f)
+            val baseA = if (isModalSheet) 0.32f else 0.12f
+            val blurBoost = if (isModalSheet) 0.38f else 0.28f
+            Color.White.copy(alpha = (baseA + blurBoost * blurLevel).coerceIn(0.08f, 0.76f))
         }
-        val veilColor = backgroundColor ?: (if (palette.isDark) palette.sheetSurface else Color.White).copy(alpha = veilAlpha)
-        val topRimAlpha = if (palette.isDark) {
-            (0.16f + 0.42f * intensity).coerceIn(0.16f, 0.62f)
+
+        val topRimAlpha = if (isDarkGlass) {
+            (0.22f + 0.48f * intensity).coerceIn(0.20f, 0.74f)
         } else {
-            (0.45f + 0.50f * intensity).coerceIn(0.45f, 0.96f)
+            (0.55f + 0.42f * intensity).coerceIn(0.50f, 0.98f)
         }
-        val bottomRimAlpha = if (palette.isDark) 0.08f + 0.14f * intensity else 0.14f + 0.16f * intensity
-        val rimBrush = remember(palette.isDark, topRimAlpha, bottomRimAlpha) {
+        val bottomRimAlpha = if (isDarkGlass) 0.10f + 0.16f * intensity else 0.16f + 0.18f * intensity
+        val rimBrush = remember(isDarkGlass, topRimAlpha, bottomRimAlpha) {
             Brush.verticalGradient(
                 colors = listOf(
                     Color.White.copy(alpha = topRimAlpha),
-                    (if (palette.isDark) Color.White else Color(0xFF1E3A5F)).copy(alpha = bottomRimAlpha),
+                    (if (isDarkGlass) Color.White else Color(0xFF1E3A5F)).copy(alpha = bottomRimAlpha),
                 ),
             )
         }
+
+        val highlightAlpha = (0.35f + 0.65f * intensity).coerceIn(0f, 1f)
+        val blurDp = (blurLevel * 24f).dp
+        val refractionHeightDp = (8f + 18f * intensity).dp
+        val refractionAmountDp = (18f + 36f * intensity).dp
+        val enableChromatic = intensity >= 0.55f
+
+        // Touch interactionSource reference cleanly so parameter stays API-compatible
+        if (interactionSource != null && false) Unit
 
         Box(
             modifier = modifier,
             contentAlignment = contentAlignment,
         ) {
-            MochiGlassSurface(
-                modifier = Modifier.matchParentSize(),
-                material = effectiveMaterial,
-                backdrop = backdrop,
-                cornerRadius = cornerRadius,
-                interactionSource = interactionSource,
-            ) {}
             Box(
                 modifier = Modifier
                     .matchParentSize()
-                    .clip(shape)
-                    .background(veilColor)
+                    .drawBackdrop(
+                        backdrop = backdropLayer,
+                        shape = { shape },
+                        effects = {
+                            if (intensity >= 0.25f) {
+                                vibrancy()
+                            }
+                            val blurPx = blurDp.toPx()
+                            if (blurPx > 0.5f) {
+                                blur(radius = blurPx)
+                            }
+                            lens(
+                                refractionHeight = refractionHeightDp.toPx(),
+                                refractionAmount = refractionAmountDp.toPx(),
+                                depthEffect = true,
+                                chromaticAberration = enableChromatic,
+                            )
+                        },
+                        highlight = { Highlight.Default.copy(alpha = highlightAlpha) },
+                        shadow = null,
+                        onDrawSurface = { drawRect(surfaceTint) },
+                    )
                     .border(
-                        width = (0.7f + 0.55f * intensity).dp,
+                        width = (0.65f + 0.55f * intensity).dp,
                         brush = rimBrush,
                         shape = shape,
                     ),

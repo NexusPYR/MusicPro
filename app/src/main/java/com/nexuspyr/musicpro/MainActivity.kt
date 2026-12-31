@@ -57,9 +57,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.nexuspyr.musicpro.data.model.Song
 import com.nexuspyr.musicpro.data.model.ThemeMode
 import com.nexuspyr.musicpro.ui.glass.GlassSurface
+import com.nexuspyr.musicpro.ui.glass.LocalCrystalBackdrop
 import com.nexuspyr.musicpro.ui.screen.AudioQualitySheet
 import com.nexuspyr.musicpro.ui.screen.CommentsOverlaySheet
 import com.nexuspyr.musicpro.ui.screen.ConfirmBatchDeleteDialog
@@ -80,8 +82,6 @@ import com.nexuspyr.musicpro.ui.theme.resolvesToDark
 import com.nexuspyr.musicpro.ui.viewmodel.LibraryViewModel
 import ui.feice.mochi.anim.MochiMotionTokens
 import ui.feice.mochi.anim.MochiSprings
-import ui.feice.mochi.effect.glass.LocalMochiBackdrop
-import ui.feice.mochi.effect.glass.rememberMochiBackdrop
 import ui.feice.mochi.shape.MochiRoundedRectangle
 
 private enum class PendingScanAction { NONE, SHOW_DIALOG, FULL_SCAN }
@@ -173,6 +173,7 @@ class MainActivity : ComponentActivity() {
                 MusicProTheme(
                     themeMode = state.settings.themeMode,
                     glassIntensity = state.settings.glassIntensity,
+                    glassBlur = state.settings.glassBlur,
                     instantSwitch = revealController.isRevealing,
                 ) {
                     MusicProRoot(
@@ -335,8 +336,11 @@ private fun MusicProRoot(
     }
 
     val palette = LocalGlassPalette.current
-    // Single non-nested backdrop source shared by all floating Liquid Glass bars & overlay sheets
-    val sharedBackdrop = rememberMochiBackdrop(background = palette.bgBottom)
+    // Single non-nested Kyant LayerBackdrop shared by all Crystal Liquid Glass bars & overlay sheets
+    val sharedBackdrop = rememberLayerBackdrop {
+        drawRect(palette.bgBottom)
+        drawContent()
+    }
 
     // Non-state ref for MiniPlayerPill rect + GPU Animatable for MiniPlayer -> FullPlayer card morph
     val miniPlayerBoundsRef = remember { object { var rect: Rect? = null } }
@@ -480,8 +484,8 @@ private fun MusicProRoot(
             )
         }
 
-        // Unified Liquid Glass overlay sheets & dialogs — all share sharedBackdrop with elastic MochiSprings motion
-        CompositionLocalProvider(LocalMochiBackdrop provides sharedBackdrop) {
+        // Unified Crystal Liquid Glass overlay sheets & dialogs — adjustable 0dp..24dp blur + elastic MochiSprings
+        CompositionLocalProvider(LocalCrystalBackdrop provides sharedBackdrop) {
             val sheetEnter = slideInVertically(MochiSprings.crisp<IntOffset>(400)) { it } +
                 scaleIn(MochiSprings.crisp(400), initialScale = 0.95f)
             val sheetExit = slideOutVertically(MochiSprings.smooth<IntOffset>(280)) { it } +
@@ -516,6 +520,7 @@ private fun MusicProRoot(
                     neteaseAccount = cloudState.account,
                     onThemeChange = onAnimatedThemeChange,
                     onGlassIntensityChange = { viewModel.setGlassIntensity(it) },
+                    onGlassBlurChange = { viewModel.setGlassBlur(it) },
                     onPauseOnUnplugChange = { viewModel.setPauseOnUnplug(it) },
                     onAutoResumeChange = { viewModel.setAutoResumeOnFocus(it) },
                     onExcludeRecordingsChange = { viewModel.setExcludeRecordings(it) },

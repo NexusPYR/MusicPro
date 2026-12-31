@@ -99,6 +99,7 @@ private data class FilterControls(
     val lastScanSummary: ScanSummary? = null,
     val optimisticThemeMode: ThemeMode? = null,
     val optimisticGlassIntensity: Float? = null,
+    val optimisticGlassBlur: Float? = null,
 )
 
 class LibraryViewModel(
@@ -156,6 +157,7 @@ class LibraryViewModel(
             settings = settings.copy(
                 themeMode = ctrl.optimisticThemeMode ?: settings.themeMode,
                 glassIntensity = ctrl.optimisticGlassIntensity ?: settings.glassIntensity,
+                glassBlur = ctrl.optimisticGlassBlur ?: settings.glassBlur,
             ),
             playback = playback,
         )
@@ -402,6 +404,12 @@ class LibraryViewModel(
         val clamped = intensity.coerceIn(0f, 1f)
         controls.update { it.copy(optimisticGlassIntensity = clamped) }
         viewModelScope.launch { repository.setGlassIntensity(clamped) }
+    }
+
+    fun setGlassBlur(blur: Float) {
+        val clamped = blur.coerceIn(0f, 1f)
+        controls.update { it.copy(optimisticGlassBlur = clamped) }
+        viewModelScope.launch { repository.setGlassBlur(clamped) }
     }
 
     fun setPauseOnUnplug(enabled: Boolean) {

@@ -98,9 +98,12 @@ import com.nexuspyr.musicpro.cloud.NeteaseTrack
 import com.nexuspyr.musicpro.data.model.Song
 import com.nexuspyr.musicpro.player.PlaybackProgress
 import com.nexuspyr.musicpro.player.PlaybackUiState
+import com.kyant.backdrop.backdrops.LayerBackdrop
+import com.kyant.backdrop.backdrops.layerBackdrop
 import com.nexuspyr.musicpro.ui.components.CoverArt
 import com.nexuspyr.musicpro.ui.glass.AgslAmbientBackdrop
 import com.nexuspyr.musicpro.ui.glass.GlassSurface
+import com.nexuspyr.musicpro.ui.glass.LocalCrystalBackdrop
 import com.nexuspyr.musicpro.ui.glass.liquidGlassCard
 import com.nexuspyr.musicpro.ui.glass.rememberGlassSegmentedColors
 import com.nexuspyr.musicpro.ui.theme.LocalGlassPalette
@@ -124,9 +127,6 @@ import ui.feice.mochi.effect.content.MochiDrawIcon
 import ui.feice.mochi.effect.content.mochiAnimateHeight
 import ui.feice.mochi.effect.content.mochiBounce
 import ui.feice.mochi.effect.elastic.mochiPressDeform
-import ui.feice.mochi.effect.glass.LocalMochiBackdrop
-import ui.feice.mochi.effect.glass.MochiBackdrop
-import ui.feice.mochi.effect.glass.mochiBackdropSource
 import ui.feice.mochi.effect.overscroll.MochiScrollDefaults
 import ui.feice.mochi.shape.MochiCapsule
 import ui.feice.mochi.shape.MochiRoundedRectangle
@@ -139,7 +139,7 @@ enum class HomeTab(val label: String) {
 
 @Composable
 fun LibraryScreen(
-    contentBackdrop: MochiBackdrop,
+    contentBackdrop: LayerBackdrop,
     activeTab: HomeTab,
     onTabChange: (HomeTab) -> Unit,
     state: LibraryUiState,
@@ -197,11 +197,11 @@ fun LibraryScreen(
     val fling = MochiScrollDefaults.flingBehavior()
 
     Box(modifier = modifier.fillMaxSize()) {
-        // LAYER 1: Backdrop source — background + scrollable lists slide UNDERNEATH floating Liquid Glass bars
+        // LAYER 1: Single Kyant LayerBackdrop source — background + scrollable lists slide UNDERNEATH Crystal Liquid Glass bars
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .mochiBackdropSource(contentBackdrop),
+                .layerBackdrop(contentBackdrop),
         ) {
             AgslAmbientBackdrop(modifier = Modifier.fillMaxSize())
 
@@ -300,8 +300,8 @@ fun LibraryScreen(
             }
         }
 
-        // LAYER 2: Floating Liquid Glass siblings — refract Layer 1 in real time via MochiBackdrop
-        CompositionLocalProvider(LocalMochiBackdrop provides contentBackdrop) {
+        // LAYER 2: Floating Crystal Liquid Glass siblings — refract Layer 1 with adjustable 0dp..24dp blur
+        CompositionLocalProvider(LocalCrystalBackdrop provides contentBackdrop) {
             Column(
                 modifier = Modifier
                     .align(Alignment.TopCenter)

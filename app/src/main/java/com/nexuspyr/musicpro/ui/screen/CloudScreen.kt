@@ -173,7 +173,30 @@ fun CloudMusicContent(
             },
     ) {
         // LAYER A: Cloud Home + Search (reads expandProgress ONLY in graphicsLayer -> zero recomposition)
-        Column(
+        // Search box lives inside each LazyColumn so scrolling slides cleanly under the floating Liquid Glass TopBar
+        // with zero extra fixed top obstruction (matching Local Library).
+        AnimatedContent(
+            targetState = isSearchMode,
+            transitionSpec = {
+                val slideSpec = MochiSprings.smooth<IntOffset>(380)
+                val scaleSpec = MochiSprings.smooth<Float>(380)
+                if (targetState) {
+                    (slideInVertically(slideSpec) { it / 10 } +
+                        fadeIn(MochiMotionTokens.Fade) +
+                        scaleIn(scaleSpec, initialScale = 0.97f)) togetherWith
+                        (slideOutVertically(slideSpec) { -it / 16 } +
+                            fadeOut(MochiMotionTokens.FadeOut) +
+                            scaleOut(scaleSpec, targetScale = 0.97f))
+                } else {
+                    (slideInVertically(slideSpec) { -it / 14 } +
+                        fadeIn(MochiMotionTokens.Fade) +
+                        scaleIn(scaleSpec, initialScale = 0.97f)) togetherWith
+                        (slideOutVertically(slideSpec) { it / 10 } +
+                            fadeOut(MochiMotionTokens.FadeOut) +
+                            scaleOut(scaleSpec, targetScale = 0.97f))
+                }
+            },
+            label = "cloudSearchDiscoverTransition",
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
@@ -185,258 +208,106 @@ fun CloudMusicContent(
                         alpha = lerp(1f, 0.50f, p)
                     }
                 },
-        ) {
-            // Persistent Glass Search Bar at top so Discovery <-> Search transitions never jump
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = topContentPadding, start = 14.dp, end = 14.dp, bottom = 8.dp),
-            ) {
-                CloudSearchBox(
-                    query = cloudState.searchQuery,
-                    onQueryChange = onSearchQueryChange,
-                    onSearchSubmit = onSearchSubmit,
-                )
-            }
-
-            if (cloudState.isLoading && !inDetail) {
-                LinearProgressIndicator(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 2.dp),
-                    color = palette.accent,
-                    trackColor = palette.accentSoft,
-                )
-            }
-
-            // Smooth Mochi spring + fade + scale transition between Search Results and Discovery Home
-            AnimatedContent(
-                targetState = isSearchMode,
-                transitionSpec = {
-                    val slideSpec = MochiSprings.smooth<IntOffset>(380)
-                    val scaleSpec = MochiSprings.smooth<Float>(380)
-                    if (targetState) {
-                        // Entering Search Results
-                        (slideInVertically(slideSpec) { it / 10 } +
-                            fadeIn(MochiMotionTokens.Fade) +
-                            scaleIn(scaleSpec, initialScale = 0.97f)) togetherWith
-                            (slideOutVertically(slideSpec) { -it / 16 } +
-                                fadeOut(MochiMotionTokens.FadeOut) +
-                                scaleOut(scaleSpec, targetScale = 0.97f))
-                    } else {
-                        // Returning to Discovery ("返回发现") smoothly without flash
-                        (slideInVertically(slideSpec) { -it / 14 } +
-                            fadeIn(MochiMotionTokens.Fade) +
-                            scaleIn(scaleSpec, initialScale = 0.97f)) togetherWith
-                            (slideOutVertically(slideSpec) { it / 10 } +
-                                fadeOut(MochiMotionTokens.FadeOut) +
-                                scaleOut(scaleSpec, targetScale = 0.97f))
-                    }
-                },
-                label = "cloudSearchDiscoverTransition",
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-            ) { searching ->
-                if (searching) {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        flingBehavior = fling,
-                        contentPadding = PaddingValues(
-                            start = 14.dp,
-                            end = 14.dp,
-                            top = 2.dp,
-                            bottom = bottomContentPadding,
-                        ),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        item(key = "search_tabs", contentType = "search_tabs") {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                val searchTabLabels = remember { persistentListOf("单曲", "歌单") }
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .liquidGlassCard(cornerRadius = null),
-                                ) {
-                                    MochiSegmentedControl(
-                                        selectedIndex = cloudState.searchTab.ordinal,
-                                        onSelect = { idx ->
-                                            CloudSearchTab.entries.getOrNull(idx)?.let(onSearchTabChange)
-                                        },
-                                        items = searchTabLabels,
-                                        colors = rememberGlassSegmentedColors(),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(3.dp),
-                                    )
-                                }
-                                TextButton(
-                                    onClick = { onSearchQueryChange("") },
-                                    modifier = Modifier
-                                        .liquidGlassCard(cornerRadius = null)
-                                        .mochiPressDeform(scale = 0.93f),
-                                ) {
-                                    Text("返回发现", fontSize = 12.sp, color = palette.accent, fontWeight = FontWeight.SemiBold)
-                                }
-                            }
-                        }
-
-                        if (cloudState.searchTab == CloudSearchTab.SONGS) {
-                            if (cloudState.searchSongs.isNotEmpty()) {
-                                items(
-                                    items = cloudState.searchSongs,
-                                    key = { "search_song_${it.id}" },
-                                    contentType = { "cloud_track" },
-                                ) { track ->
-                                    CloudTrackRow(
-                                        track = track,
-                                        isCurrent = currentCloudSongId == track.id,
-                                        isPlaying = currentCloudSongId == track.id && isPlaying,
-                                        isResolving = cloudState.resolvingTrackId == track.id,
-                                        getCachedRemote = getCachedRemote,
-                                        loadRemote = loadRemote,
-                                        onClick = { onPlayTrack(track, cloudState.searchSongs) },
-                                    )
-                                }
-                            } else if (cloudState.hasSearched && !cloudState.isLoading) {
-                                item(key = "empty_search") {
-                                    Text(
-                                        text = "没有找到匹配的单曲，试试换个关键词",
-                                        color = palette.textSecondary,
-                                        fontSize = 13.sp,
-                                        modifier = Modifier.padding(vertical = 24.dp, horizontal = 8.dp),
-                                    )
-                                }
-                            }
-                        } else {
-                            if (cloudState.searchPlaylists.isNotEmpty()) {
-                                items(
-                                    items = cloudState.searchPlaylists,
-                                    key = { "search_pl_${it.id}" },
-                                    contentType = { "cloud_playlist" },
-                                ) { item ->
-                                    CloudPlaylistRow(
-                                        playlist = item,
-                                        getCachedRemote = getCachedRemote,
-                                        loadRemote = loadRemote,
-                                        onClickWithBounds = { rect ->
-                                            originRectRef.rect = rect
-                                            originCoverUrl = item.coverUrl
-                                            onOpenPlaylist(item)
-                                        },
-                                    )
-                                }
-                            } else if (cloudState.hasSearched && !cloudState.isLoading) {
-                                item(key = "empty_search_pl") {
-                                    Text(
-                                        text = "没有找到匹配的歌单",
-                                        color = palette.textSecondary,
-                                        fontSize = 13.sp,
-                                        modifier = Modifier.padding(vertical = 24.dp, horizontal = 8.dp),
-                                    )
-                                }
-                            }
-                        }
-                    }
-                } else {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        flingBehavior = fling,
-                        contentPadding = PaddingValues(
-                            start = 14.dp,
-                            end = 14.dp,
-                            top = 2.dp,
-                            bottom = bottomContentPadding,
-                        ),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        if (cloudState.hotSearch.isNotEmpty()) {
-                            item(key = "hot_search", contentType = "hot_search") {
-                                HotSearchRow(
-                                    words = cloudState.hotSearch,
-                                    onWordClick = onHotWordClick,
-                                )
-                            }
-                        }
-
-                        item(key = "account_card", contentType = "account_card") {
-                            CloudAccountCard(
-                                cloudState = cloudState,
-                                selectedQuality = selectedQuality,
-                                getCachedRemote = getCachedRemote,
-                                loadRemote = loadRemote,
-                                onLoginClick = onLoginClick,
-                                onRefreshClick = onRefreshClick,
-                                onLogoutClick = onLogoutClick,
-                                onQualityClick = onQualityClick,
+        ) { searching ->
+            if (searching) {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    flingBehavior = fling,
+                    contentPadding = PaddingValues(
+                        start = 14.dp,
+                        end = 14.dp,
+                        top = topContentPadding,
+                        bottom = bottomContentPadding,
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    if (cloudState.isLoading && !inDetail) {
+                        item(key = "cloud_loading_search") {
+                            LinearProgressIndicator(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 6.dp),
+                                color = palette.accent,
+                                trackColor = palette.accentSoft,
                             )
                         }
+                    }
 
-                        if (cloudState.account != null) {
-                            item(key = "daily_recommend_banner", contentType = "daily_banner") {
-                                DailyRecommendBanner(
-                                    count = cloudState.dailyRecommend.size,
-                                    previewTitle = cloudState.dailyRecommend.firstOrNull()?.title,
-                                    onClickWithBounds = { rect ->
-                                        originRectRef.rect = rect
-                                        originCoverUrl = cloudState.dailyRecommend.firstOrNull()?.coverUrl
-                                        onOpenDailyRecommend()
+                    item(key = "cloud_search_active", contentType = "cloud_search") {
+                        CloudSearchBox(
+                            query = cloudState.searchQuery,
+                            onQueryChange = onSearchQueryChange,
+                            onSearchSubmit = onSearchSubmit,
+                        )
+                    }
+
+                    item(key = "search_tabs", contentType = "search_tabs") {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            val searchTabLabels = remember { persistentListOf("单曲", "歌单") }
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .liquidGlassCard(cornerRadius = null),
+                            ) {
+                                MochiSegmentedControl(
+                                    selectedIndex = cloudState.searchTab.ordinal,
+                                    onSelect = { idx ->
+                                        CloudSearchTab.entries.getOrNull(idx)?.let(onSearchTabChange)
                                     },
+                                    items = searchTabLabels,
+                                    colors = rememberGlassSegmentedColors(),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(3.dp),
                                 )
+                            }
+                            TextButton(
+                                onClick = { onSearchQueryChange("") },
+                                modifier = Modifier
+                                    .liquidGlassCard(cornerRadius = null)
+                                    .mochiPressDeform(scale = 0.93f),
+                            ) {
+                                Text("返回发现", fontSize = 12.sp, color = palette.accent, fontWeight = FontWeight.SemiBold)
                             }
                         }
+                    }
 
-                        if (cloudState.recommendedPlaylists.isNotEmpty()) {
-                            item(key = "rec_playlists_header", contentType = "section_header") {
-                                Text(
-                                    text = "发现 · 推荐歌单",
-                                    color = palette.textPrimary,
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(start = 4.dp, top = 2.dp),
-                                )
-                            }
-                            item(key = "rec_playlists_row", contentType = "rec_playlists_row") {
-                                LazyRow(
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    contentPadding = PaddingValues(horizontal = 2.dp),
-                                ) {
-                                    items(
-                                        items = cloudState.recommendedPlaylists,
-                                        key = { "rec_${it.id}" },
-                                    ) { playlist ->
-                                        RecommendedPlaylistCard(
-                                            playlist = playlist,
-                                            getCachedRemote = getCachedRemote,
-                                            loadRemote = loadRemote,
-                                            onClickWithBounds = { rect ->
-                                                originRectRef.rect = rect
-                                                originCoverUrl = playlist.coverUrl
-                                                onOpenPlaylist(playlist)
-                                            },
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        if (cloudState.userPlaylists.isNotEmpty()) {
-                            item(key = "user_playlists_header", contentType = "section_header") {
-                                Text(
-                                    text = "我的歌单（${cloudState.userPlaylists.size}）",
-                                    color = palette.textPrimary,
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(start = 4.dp, top = 4.dp),
-                                )
-                            }
+                    if (cloudState.searchTab == CloudSearchTab.SONGS) {
+                        if (cloudState.searchSongs.isNotEmpty()) {
                             items(
-                                items = cloudState.userPlaylists,
-                                key = { "user_pl_${it.id}" },
+                                items = cloudState.searchSongs,
+                                key = { "search_song_${it.id}" },
+                                contentType = { "cloud_track" },
+                            ) { track ->
+                                CloudTrackRow(
+                                    track = track,
+                                    isCurrent = currentCloudSongId == track.id,
+                                    isPlaying = currentCloudSongId == track.id && isPlaying,
+                                    isResolving = cloudState.resolvingTrackId == track.id,
+                                    getCachedRemote = getCachedRemote,
+                                    loadRemote = loadRemote,
+                                    onClick = { onPlayTrack(track, cloudState.searchSongs) },
+                                )
+                            }
+                        } else if (cloudState.hasSearched && !cloudState.isLoading) {
+                            item(key = "empty_search") {
+                                Text(
+                                    text = "没有找到匹配的单曲，试试换个关键词",
+                                    color = palette.textSecondary,
+                                    fontSize = 13.sp,
+                                    modifier = Modifier.padding(vertical = 24.dp, horizontal = 8.dp),
+                                )
+                            }
+                        }
+                    } else {
+                        if (cloudState.searchPlaylists.isNotEmpty()) {
+                            items(
+                                items = cloudState.searchPlaylists,
+                                key = { "search_pl_${it.id}" },
                                 contentType = { "cloud_playlist" },
                             ) { item ->
                                 CloudPlaylistRow(
@@ -450,6 +321,145 @@ fun CloudMusicContent(
                                     },
                                 )
                             }
+                        } else if (cloudState.hasSearched && !cloudState.isLoading) {
+                            item(key = "empty_search_pl") {
+                                Text(
+                                    text = "没有找到匹配的歌单",
+                                    color = palette.textSecondary,
+                                    fontSize = 13.sp,
+                                    modifier = Modifier.padding(vertical = 24.dp, horizontal = 8.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    flingBehavior = fling,
+                    contentPadding = PaddingValues(
+                        start = 14.dp,
+                        end = 14.dp,
+                        top = topContentPadding,
+                        bottom = bottomContentPadding,
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    if (cloudState.isLoading && !inDetail) {
+                        item(key = "cloud_loading_home") {
+                            LinearProgressIndicator(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 6.dp),
+                                color = palette.accent,
+                                trackColor = palette.accentSoft,
+                            )
+                        }
+                    }
+
+                    item(key = "cloud_search_home", contentType = "cloud_search") {
+                        CloudSearchBox(
+                            query = cloudState.searchQuery,
+                            onQueryChange = onSearchQueryChange,
+                            onSearchSubmit = onSearchSubmit,
+                        )
+                    }
+
+                    if (cloudState.hotSearch.isNotEmpty()) {
+                        item(key = "hot_search", contentType = "hot_search") {
+                            HotSearchRow(
+                                words = cloudState.hotSearch,
+                                onWordClick = onHotWordClick,
+                            )
+                        }
+                    }
+
+                    item(key = "account_card", contentType = "account_card") {
+                        CloudAccountCard(
+                            cloudState = cloudState,
+                            selectedQuality = selectedQuality,
+                            getCachedRemote = getCachedRemote,
+                            loadRemote = loadRemote,
+                            onLoginClick = onLoginClick,
+                            onRefreshClick = onRefreshClick,
+                            onLogoutClick = onLogoutClick,
+                            onQualityClick = onQualityClick,
+                        )
+                    }
+
+                    if (cloudState.account != null) {
+                        item(key = "daily_recommend_banner", contentType = "daily_banner") {
+                            DailyRecommendBanner(
+                                count = cloudState.dailyRecommend.size,
+                                previewTitle = cloudState.dailyRecommend.firstOrNull()?.title,
+                                onClickWithBounds = { rect ->
+                                    originRectRef.rect = rect
+                                    originCoverUrl = cloudState.dailyRecommend.firstOrNull()?.coverUrl
+                                    onOpenDailyRecommend()
+                                },
+                            )
+                        }
+                    }
+
+                    if (cloudState.recommendedPlaylists.isNotEmpty()) {
+                        item(key = "rec_playlists_header", contentType = "section_header") {
+                            Text(
+                                text = "发现 · 推荐歌单",
+                                color = palette.textPrimary,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(start = 4.dp, top = 2.dp),
+                            )
+                        }
+                        item(key = "rec_playlists_row", contentType = "rec_playlists_row") {
+                            LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                contentPadding = PaddingValues(horizontal = 2.dp),
+                            ) {
+                                items(
+                                    items = cloudState.recommendedPlaylists,
+                                    key = { "rec_${it.id}" },
+                                ) { playlist ->
+                                    RecommendedPlaylistCard(
+                                        playlist = playlist,
+                                        getCachedRemote = getCachedRemote,
+                                        loadRemote = loadRemote,
+                                        onClickWithBounds = { rect ->
+                                            originRectRef.rect = rect
+                                            originCoverUrl = playlist.coverUrl
+                                            onOpenPlaylist(playlist)
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (cloudState.userPlaylists.isNotEmpty()) {
+                        item(key = "user_playlists_header", contentType = "section_header") {
+                            Text(
+                                text = "我的歌单（${cloudState.userPlaylists.size}）",
+                                color = palette.textPrimary,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(start = 4.dp, top = 4.dp),
+                            )
+                        }
+                        items(
+                            items = cloudState.userPlaylists,
+                            key = { "user_pl_${it.id}" },
+                            contentType = { "cloud_playlist" },
+                        ) { item ->
+                            CloudPlaylistRow(
+                                playlist = item,
+                                getCachedRemote = getCachedRemote,
+                                loadRemote = loadRemote,
+                                onClickWithBounds = { rect ->
+                                    originRectRef.rect = rect
+                                    originCoverUrl = item.coverUrl
+                                    onOpenPlaylist(item)
+                                },
+                            )
                         }
                     }
                 }
@@ -505,98 +515,97 @@ fun CloudMusicContent(
                     }
                     .background(detailGradient),
             ) {
-                Column(modifier = Modifier.fillMaxSize()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = topContentPadding)
-                            .padding(horizontal = 14.dp, vertical = 6.dp)
-                            .liquidGlassCard(cornerRadius = 20.dp, elevated = true)
-                            .padding(horizontal = 8.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        IconButton(
-                            onClick = onCloseCollection,
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    flingBehavior = fling,
+                    contentPadding = PaddingValues(
+                        start = 14.dp,
+                        end = 14.dp,
+                        top = topContentPadding,
+                        bottom = bottomContentPadding,
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    item(key = "detail_header") {
+                        Row(
                             modifier = Modifier
-                                .size(36.dp)
-                                .mochiPressDeform(scale = 0.9f),
+                                .fillMaxWidth()
+                                .liquidGlassCard(cornerRadius = 20.dp, elevated = true)
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(
-                                Icons.AutoMirrored.Rounded.ArrowBack,
-                                contentDescription = "返回",
-                                tint = palette.textPrimary,
-                            )
-                        }
-                        if (!originCoverUrl.isNullOrBlank()) {
-                            Spacer(modifier = Modifier.width(4.dp))
-                            CoverArt(
-                                songId = null,
-                                uri = null,
-                                getCachedCover = { _, _ -> null },
-                                loadCover = { _, _, _ -> null },
-                                remoteUrl = originCoverUrl,
-                                getCachedRemote = getCachedRemote,
-                                loadRemote = loadRemote,
-                                modifier = Modifier.size(36.dp),
-                                shape = MochiRoundedRectangle(10.dp),
-                                targetPx = 120,
-                                iconSize = 18.dp,
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = cachedTitle,
-                                color = palette.textPrimary,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = cachedSubtitle,
-                                color = palette.textSecondary,
-                                fontSize = 12.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        if (cachedTracks.isNotEmpty()) {
-                            TextButton(
-                                onClick = { onPlayTrack(cachedTracks.first(), cachedTracks) },
-                                modifier = Modifier.mochiPressDeform(scale = 0.94f),
+                            IconButton(
+                                onClick = onCloseCollection,
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .mochiPressDeform(scale = 0.9f),
                             ) {
-                                Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(2.dp))
-                                Text("播放全部", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                Icon(
+                                    Icons.AutoMirrored.Rounded.ArrowBack,
+                                    contentDescription = "返回",
+                                    tint = palette.textPrimary,
+                                )
+                            }
+                            if (!originCoverUrl.isNullOrBlank()) {
+                                Spacer(modifier = Modifier.width(4.dp))
+                                CoverArt(
+                                    songId = null,
+                                    uri = null,
+                                    getCachedCover = { _, _ -> null },
+                                    loadCover = { _, _, _ -> null },
+                                    remoteUrl = originCoverUrl,
+                                    getCachedRemote = getCachedRemote,
+                                    loadRemote = loadRemote,
+                                    modifier = Modifier.size(36.dp),
+                                    shape = MochiRoundedRectangle(10.dp),
+                                    targetPx = 120,
+                                    iconSize = 18.dp,
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = cachedTitle,
+                                    color = palette.textPrimary,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = cachedSubtitle,
+                                    color = palette.textSecondary,
+                                    fontSize = 12.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            if (cachedTracks.isNotEmpty()) {
+                                TextButton(
+                                    onClick = { onPlayTrack(cachedTracks.first(), cachedTracks) },
+                                    modifier = Modifier.mochiPressDeform(scale = 0.94f),
+                                ) {
+                                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(2.dp))
+                                    Text("播放全部", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                }
                             }
                         }
                     }
 
                     if (cloudState.isLoading && inDetail) {
-                        LinearProgressIndicator(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 20.dp),
-                            color = palette.accent,
-                            trackColor = palette.accentSoft,
-                        )
+                        item(key = "detail_loading") {
+                            LinearProgressIndicator(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 6.dp),
+                                color = palette.accent,
+                                trackColor = palette.accentSoft,
+                            )
+                        }
                     }
 
-                    LazyColumn(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth(),
-                        flingBehavior = fling,
-                        contentPadding = PaddingValues(
-                            start = 14.dp,
-                            end = 14.dp,
-                            top = 4.dp,
-                            bottom = bottomContentPadding,
-                        ),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        items(
+                    items(
                             items = cachedTracks,
                             key = { it.id },
                             contentType = { "cloud_track" },
@@ -611,7 +620,6 @@ fun CloudMusicContent(
                                 onClick = { onPlayTrack(track, cachedTracks) },
                             )
                         }
-                    }
                 }
             }
         }

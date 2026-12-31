@@ -123,6 +123,7 @@ class MusicRepository(
 
     suspend fun setThemeMode(mode: ThemeMode) = preferences.setThemeMode(mode)
     suspend fun setGlassIntensity(intensity: Float) = preferences.setGlassIntensity(intensity)
+    suspend fun setGlassBlur(blur: Float) = preferences.setGlassBlur(blur)
     suspend fun setPauseOnUnplug(enabled: Boolean) = preferences.setPauseOnUnplug(enabled)
     suspend fun setAutoResumeOnFocus(enabled: Boolean) = preferences.setAutoResumeOnFocus(enabled)
     suspend fun setExcludeRecordings(enabled: Boolean) = preferences.setExcludeRecordings(enabled)

@@ -85,7 +85,8 @@ private val LightGlassPalette = GlassPalette(
 )
 
 val LocalGlassPalette = staticCompositionLocalOf { DarkGlassPalette }
-val LocalGlassIntensity = staticCompositionLocalOf { 0.72f }
+val LocalGlassIntensity = staticCompositionLocalOf { 0.80f }
+val LocalGlassBlur = staticCompositionLocalOf { 0.12f }
 
 @Composable
 fun resolveIsDark(themeMode: ThemeMode): Boolean = when (themeMode) {
@@ -97,12 +98,14 @@ fun resolveIsDark(themeMode: ThemeMode): Boolean = when (themeMode) {
 @Composable
 fun MusicProTheme(
     themeMode: ThemeMode,
-    glassIntensity: Float = 0.72f,
+    glassIntensity: Float = 0.80f,
+    glassBlur: Float = 0.12f,
     instantSwitch: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val isDark = resolveIsDark(themeMode)
     val intensity = glassIntensity.coerceIn(0f, 1f)
+    val blur = glassBlur.coerceIn(0f, 1f)
     val baseTarget = if (isDark) DarkGlassPalette else LightGlassPalette
 
     // Dynamically adjust card translucency & specular rim highlight with user's glassIntensity
@@ -238,6 +241,7 @@ fun MusicProTheme(
         CompositionLocalProvider(
             LocalGlassPalette provides palette,
             LocalGlassIntensity provides intensity,
+            LocalGlassBlur provides blur,
             LocalOverscrollFactory provides overscrollFactory,
         ) {
             MaterialTheme(

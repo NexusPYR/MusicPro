@@ -91,6 +91,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.nexuspyr.musicpro.data.model.RepeatMode
 import com.nexuspyr.musicpro.data.model.Song
 import com.nexuspyr.musicpro.player.PlaybackProgress
@@ -98,6 +100,8 @@ import com.nexuspyr.musicpro.player.PlaybackUiState
 import com.nexuspyr.musicpro.ui.components.CoverArt
 import com.nexuspyr.musicpro.ui.glass.AgslAmbientBackdrop
 import com.nexuspyr.musicpro.ui.glass.GlassSurface
+import com.nexuspyr.musicpro.ui.glass.LocalCrystalBackdrop
+import com.nexuspyr.musicpro.ui.theme.LocalGlassBlur
 import com.nexuspyr.musicpro.ui.theme.LocalGlassIntensity
 import com.nexuspyr.musicpro.ui.theme.LocalGlassPalette
 import com.nexuspyr.musicpro.util.FormatUtils
@@ -120,8 +124,6 @@ import ui.feice.mochi.effect.content.mochiBounce
 import ui.feice.mochi.effect.elastic.mochiPressDeform
 import ui.feice.mochi.effect.glass.LocalMochiBackdrop
 import ui.feice.mochi.effect.glass.LocalMochiGlassDark
-import ui.feice.mochi.effect.glass.mochiBackdropSource
-import ui.feice.mochi.effect.glass.rememberMochiBackdrop
 import ui.feice.mochi.effect.overscroll.MochiScrollDefaults
 import ui.feice.mochi.shape.MochiCapsule
 import ui.feice.mochi.shape.MochiRoundedRectangle
@@ -163,6 +165,7 @@ fun FullPlayerScreen(
 ) {
     val palette = LocalGlassPalette.current
     val intensity = LocalGlassIntensity.current.coerceIn(0f, 1f)
+    val glassBlur = LocalGlassBlur.current.coerceIn(0f, 1f)
     val context = LocalContext.current
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
@@ -235,7 +238,10 @@ fun FullPlayerScreen(
         LyricsParser.findActiveLineIndex(lyrics, effectiveLyricPosMs)
     }
 
-    val playerBackdrop = rememberMochiBackdrop(background = Color(0xFF141D2E))
+    val playerBackdrop = rememberLayerBackdrop {
+        drawRect(Color(0xFF141D2E))
+        drawContent()
+    }
     val whitePrimary = Color.White
     val whiteSecondary = Color.White.copy(alpha = 0.68f)
     val whiteSubtle = Color.White.copy(alpha = 0.32f)
@@ -284,11 +290,11 @@ fun FullPlayerScreen(
                 )
             },
     ) {
-        // LAYER 1: Living Apple Music Album-Art Color Backdrop (Backdrop source for Liquid Glass controls)
+        // LAYER 1: Living Apple Music Album-Art Color Backdrop (Backdrop source for Crystal Liquid Glass controls)
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .mochiBackdropSource(playerBackdrop),
+                .layerBackdrop(playerBackdrop),
         ) {
             AgslAmbientBackdrop(modifier = Modifier.fillMaxSize())
 
@@ -302,10 +308,13 @@ fun FullPlayerScreen(
                         .graphicsLayer {
                             scaleX = 1.35f
                             scaleY = 1.35f
-                            alpha = 0.72f + 0.18f * intensity
+                            alpha = 0.74f + 0.16f * intensity
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                                val r = (64f + 36f * intensity).dp.toPx()
-                                renderEffect = BlurEffect(r, r, TileMode.Mirror)
+                                // Respect user's backdrop blur setting: crisp 10dp at 0% up to deep 88dp at 100%
+                                val r = (10f + 78f * glassBlur).dp.toPx()
+                                if (r > 0.5f) {
+                                    renderEffect = BlurEffect(r, r, TileMode.Mirror)
+                                }
                             }
                         },
                 )
@@ -327,9 +336,9 @@ fun FullPlayerScreen(
             )
         }
 
-        // LAYER 2: Foreground Content + Liquid Glass interactive controls (dark optical glass over living color backdrop)
+        // LAYER 2: Foreground Content + Crystal Liquid Glass interactive controls
         CompositionLocalProvider(
-            LocalMochiBackdrop provides playerBackdrop,
+            LocalCrystalBackdrop provides playerBackdrop,
             LocalMochiGlassDark provides true,
         ) {
             BoxWithConstraints(
@@ -379,48 +388,50 @@ fun FullPlayerScreen(
                         ),
                 )
 
-                // 2) Single dark-glass `···` MochiIconDropdown (no duplicate wrapper, no white dot in light mode)
+                // 2) Single high-contrast dark obsidian glass `···` MochiIconDropdown (crisp white text on any album cover)
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(top = moreBtnTop, end = 20.dp),
                 ) {
-                    MochiIconDropdown(
-                        expanded = moreMenuExpanded,
-                        onExpandedChange = { moreMenuExpanded = it },
-                        items = moreMenuItems,
-                        onItemClick = { index ->
-                            when (index) {
-                                0 -> onOpenComments()
-                                1 -> onOpenQualitySheet()
-                                2 -> {
-                                    showLyrics = true
-                                    showCalibrationBar = !showCalibrationBar
+                    CompositionLocalProvider(LocalMochiBackdrop provides null) {
+                        MochiIconDropdown(
+                            expanded = moreMenuExpanded,
+                            onExpandedChange = { moreMenuExpanded = it },
+                            items = moreMenuItems,
+                            onItemClick = { index ->
+                                when (index) {
+                                    0 -> onOpenComments()
+                                    1 -> onOpenQualitySheet()
+                                    2 -> {
+                                        showLyrics = true
+                                        showCalibrationBar = !showCalibrationBar
+                                    }
+                                    3 -> onDismiss()
                                 }
-                                3 -> onDismiss()
-                            }
-                        },
-                        colors = MochiDropdownDefaults.dropdownColors(
-                            buttonColor = Color(0x400A1220),
-                            buttonContentColor = whitePrimary,
-                            panelColor = Color(0xDE121B2E),
-                            panelContentColor = whitePrimary,
-                            selectedColor = Color.White.copy(alpha = 0.16f),
-                            selectedContentColor = whitePrimary,
-                            highlightColor = Color.White.copy(alpha = 0.12f),
-                        ),
-                        behavior = MochiDropdownDefaults.iconBehavior(align = MochiAlign.End),
-                        menuWidth = 188.dp,
-                        size = 38.dp,
-                        icon = {
-                            Icon(
-                                imageVector = Icons.Rounded.MoreHoriz,
-                                contentDescription = "更多选项",
-                                tint = whitePrimary,
-                                modifier = Modifier.size(22.dp),
-                            )
-                        },
-                    )
+                            },
+                            colors = MochiDropdownDefaults.dropdownColors(
+                                buttonColor = Color(0x7308101E),
+                                buttonContentColor = whitePrimary,
+                                panelColor = Color(0xEB0B1220),
+                                panelContentColor = whitePrimary,
+                                selectedColor = Color.White.copy(alpha = 0.18f),
+                                selectedContentColor = whitePrimary,
+                                highlightColor = Color.White.copy(alpha = 0.14f),
+                            ),
+                            behavior = MochiDropdownDefaults.iconBehavior(align = MochiAlign.End),
+                            menuWidth = 188.dp,
+                            size = 38.dp,
+                            icon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.MoreHoriz,
+                                    contentDescription = "更多选项",
+                                    tint = whitePrimary,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            },
+                        )
+                    }
                 }
 
                 // 3) Lyrics-mode compact top header text beside the shrunk top-left thumbnail (p -> 1)
