@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -102,6 +103,7 @@ fun FullPlayerScreen(
     onCycleRepeatMode: () -> Unit,
     onToggleFavorite: () -> Unit,
     onOpenQueue: () -> Unit,
+    onOpenQualitySheet: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalGlassPalette.current
@@ -244,13 +246,31 @@ fun FullPlayerScreen(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = playback.currentArtist,
-                        color = palette.textSecondary,
-                        fontSize = 14.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = playback.currentArtist,
+                            color = palette.textSecondary,
+                            fontSize = 14.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        if (playback.currentCloudSongId != null) {
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = playback.currentQualityBadge ?: "音质",
+                                color = palette.accent,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(palette.accentSoft)
+                                    .clickable(onClick = onOpenQualitySheet)
+                                    .padding(horizontal = 8.dp, vertical = 3.dp),
+                            )
+                        }
+                    }
                 }
                 IconButton(onClick = onToggleFavorite, enabled = currentSong != null) {
                     val isFav = currentSong?.isFavorite == true

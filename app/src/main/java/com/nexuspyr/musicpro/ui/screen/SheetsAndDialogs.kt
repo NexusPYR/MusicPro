@@ -22,7 +22,9 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Checklist
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudQueue
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -30,6 +32,7 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Refresh
@@ -64,6 +67,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nexuspyr.musicpro.cloud.NeteaseAccount
+import com.nexuspyr.musicpro.cloud.NeteaseAudioQuality
 import com.nexuspyr.musicpro.data.model.AppSettings
 import com.nexuspyr.musicpro.data.model.ScanSummary
 import com.nexuspyr.musicpro.data.model.Song
@@ -178,6 +182,7 @@ fun SettingsOverlaySheet(
     onPauseOnUnplugChange: (Boolean) -> Unit,
     onAutoResumeChange: (Boolean) -> Unit,
     onExcludeRecordingsChange: (Boolean) -> Unit,
+    onQualityClick: () -> Unit,
     onNeteaseLoginClick: () -> Unit,
     onNeteaseLogoutClick: () -> Unit,
     onDismiss: () -> Unit,
@@ -274,7 +279,46 @@ fun SettingsOverlaySheet(
                 onCheckedChange = onExcludeRecordingsChange,
             )
 
-            Spacer(modifier = Modifier.height(10.dp))
+            HorizontalDivider(color = palette.borderBottom)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onQualityClick)
+                    .padding(vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.HighQuality,
+                    contentDescription = null,
+                    tint = palette.accent,
+                    modifier = Modifier.size(21.dp),
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("网易云播放音质", color = palette.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    Text(
+                        text = "${settings.neteaseQuality.label}（${settings.neteaseQuality.description}）",
+                        color = palette.textSecondary,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Text(
+                    text = settings.neteaseQuality.badge,
+                    color = palette.accent,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(palette.accentSoft)
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = palette.textSecondary, modifier = Modifier.size(18.dp))
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
             if (neteaseAccount == null) {
                 OutlinedButton(
                     onClick = onNeteaseLoginClick,
@@ -533,6 +577,134 @@ private fun DetailRow(label: String, value: String) {
     Column {
         Text(label, color = palette.textSecondary, fontSize = 11.sp)
         Text(value, color = palette.textPrimary, fontSize = 13.sp)
+    }
+}
+
+@Composable
+fun AudioQualitySheet(
+    selectedQuality: NeteaseAudioQuality,
+    onSelectQuality: (NeteaseAudioQuality) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val palette = LocalGlassPalette.current
+    val sheetShape = remember { RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp) }
+    val scrimInteraction = remember { MutableInteractionSource() }
+    val cardInteraction = remember { MutableInteractionSource() }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = if (palette.isDark) 0.48f else 0.30f))
+            .clickable(interactionSource = scrimInteraction, indication = null, onClick = onDismiss),
+        contentAlignment = Alignment.BottomCenter,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(sheetShape)
+                .background(palette.sheetSurface)
+                .border(1.dp, palette.borderTop, sheetShape)
+                .clickable(interactionSource = cardInteraction, indication = null, onClick = {})
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 14.dp)
+                .padding(bottom = 14.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .width(40.dp)
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(palette.textSecondary.copy(alpha = 0.35f)),
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "网易云播放音质",
+                        color = palette.textPrimary,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = "对齐网易云官方 8 档音质，实际生效受账号会员与曲目版权决定",
+                        color = palette.textSecondary,
+                        fontSize = 11.sp,
+                    )
+                }
+                IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
+                    Icon(Icons.Rounded.Close, contentDescription = "关闭", tint = palette.textSecondary)
+                }
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 420.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                itemsIndexed(NeteaseAudioQuality.entries, key = { _, q -> q.level }) { _, quality ->
+                    val selected = quality == selectedQuality
+                    val itemShape = remember { RoundedCornerShape(14.dp) }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(itemShape)
+                            .background(if (selected) palette.accentSoft else palette.surface)
+                            .border(
+                                width = if (selected) 1.dp else 0.6.dp,
+                                color = if (selected) palette.accent else palette.borderTop,
+                                shape = itemShape,
+                            )
+                            .clickable {
+                                onSelectQuality(quality)
+                                onDismiss()
+                            }
+                            .padding(horizontal = 14.dp, vertical = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = quality.label,
+                                    color = if (selected) palette.accent else palette.textPrimary,
+                                    fontSize = 15.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = quality.badge,
+                                    color = if (quality.isLosslessOrHigher) palette.accent else palette.textSecondary,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(if (quality.isLosslessOrHigher) palette.accentSoft else palette.borderBottom)
+                                        .padding(horizontal = 6.dp, vertical = 1.dp),
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = quality.description,
+                                color = palette.textSecondary,
+                                fontSize = 12.sp,
+                            )
+                        }
+                        if (selected) {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = "已选中",
+                                tint = palette.accent,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

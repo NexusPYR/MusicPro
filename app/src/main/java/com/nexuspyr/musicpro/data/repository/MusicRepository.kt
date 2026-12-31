@@ -2,6 +2,7 @@ package com.nexuspyr.musicpro.data.repository
 
 import android.net.Uri
 import androidx.compose.ui.graphics.ImageBitmap
+import com.nexuspyr.musicpro.cloud.NeteaseAudioQuality
 import com.nexuspyr.musicpro.data.local.SongDao
 import com.nexuspyr.musicpro.data.local.SongEntity
 import com.nexuspyr.musicpro.data.local.UserPreferences
@@ -122,6 +123,7 @@ class MusicRepository(
     suspend fun setAutoResumeOnFocus(enabled: Boolean) = preferences.setAutoResumeOnFocus(enabled)
     suspend fun setExcludeRecordings(enabled: Boolean) = preferences.setExcludeRecordings(enabled)
     suspend fun setMinDurationSec(seconds: Int) = preferences.setMinDurationSec(seconds)
+    suspend fun setNeteaseQuality(quality: NeteaseAudioQuality) = preferences.setNeteaseQuality(quality)
 
     private fun SongEntity.toCachedState(): CachedTrackState = CachedTrackState(
         id = id,

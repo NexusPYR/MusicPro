@@ -6,7 +6,9 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.nexuspyr.musicpro.cloud.NeteaseAudioQuality
 import com.nexuspyr.musicpro.data.model.AppSettings
 import com.nexuspyr.musicpro.data.model.ThemeMode
 import kotlinx.coroutines.flow.Flow
@@ -24,9 +26,9 @@ class UserPreferences(private val context: Context) {
         val AUTO_RESUME_ON_FOCUS = booleanPreferencesKey("auto_resume_on_focus")
         val MIN_DURATION_SEC = intPreferencesKey("min_duration_sec")
         val EXCLUDE_RECORDINGS = booleanPreferencesKey("exclude_recordings")
+        val NETEASE_QUALITY = stringPreferencesKey("netease_quality")
     }
 
-    /** Mirror of playback-service flags for zero-blocking synchronous reads in Media3 callbacks. */
     private val servicePrefs by lazy {
         context.getSharedPreferences(SERVICE_PREFS_NAME, Context.MODE_PRIVATE)
     }
@@ -38,6 +40,7 @@ class UserPreferences(private val context: Context) {
             autoResumeOnFocus = prefs[Keys.AUTO_RESUME_ON_FOCUS] ?: true,
             minDurationSec = prefs[Keys.MIN_DURATION_SEC] ?: 60,
             excludeRecordings = prefs[Keys.EXCLUDE_RECORDINGS] ?: true,
+            neteaseQuality = NeteaseAudioQuality.fromLevel(prefs[Keys.NETEASE_QUALITY]),
         )
     }
 
@@ -61,6 +64,10 @@ class UserPreferences(private val context: Context) {
 
     suspend fun setExcludeRecordings(enabled: Boolean) {
         context.musicProDataStore.edit { it[Keys.EXCLUDE_RECORDINGS] = enabled }
+    }
+
+    suspend fun setNeteaseQuality(quality: NeteaseAudioQuality) {
+        context.musicProDataStore.edit { it[Keys.NETEASE_QUALITY] = quality.level }
     }
 
     companion object {

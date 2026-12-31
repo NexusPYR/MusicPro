@@ -57,6 +57,7 @@ data class PlaybackUiState(
     val currentArtist: String = "点击曲库任意歌曲开始播放",
     val currentUri: Uri? = null,
     val currentCoverUrl: String? = null,
+    val currentQualityBadge: String? = null,
     val isPlaying: Boolean = false,
     val playWhenReady: Boolean = false,
     val repeatMode: RepeatMode = RepeatMode.ALL,
@@ -142,10 +143,18 @@ class PlaybackController(
         syncFromPlayer()
     }
 
-    fun playCloudTrack(track: NeteaseTrack, streamUrl: String) {
+    fun playCloudTrack(
+        track: NeteaseTrack,
+        streamUrl: String,
+        qualityBadge: String? = null,
+        startPositionMs: Long = 0L,
+    ) {
         val c = controller ?: return
         val extras = Bundle().apply {
             putString(EXTRA_COVER_URL, track.coverUrl)
+            if (!qualityBadge.isNullOrBlank()) {
+                putString(EXTRA_QUALITY_BADGE, qualityBadge)
+            }
         }
         val item = MediaItem.Builder()
             .setUri(Uri.parse(streamUrl))
@@ -160,7 +169,7 @@ class PlaybackController(
                     .build(),
             )
             .build()
-        c.setMediaItems(listOf(item), 0, 0L)
+        c.setMediaItems(listOf(item), 0, startPositionMs.coerceAtLeast(0L))
         c.prepare()
         c.play()
         syncFromPlayer()
@@ -289,6 +298,7 @@ class PlaybackController(
         val cloudId = if (isCloud) mediaId?.removePrefix(CLOUD_ID_PREFIX)?.toLongOrNull() else null
         val coverUrl = currentItem?.mediaMetadata?.extras?.getString(EXTRA_COVER_URL)
             ?: currentItem?.mediaMetadata?.artworkUri?.toString()
+        val qualityBadge = currentItem?.mediaMetadata?.extras?.getString(EXTRA_QUALITY_BADGE)
 
         val mode = when {
             c.shuffleModeEnabled -> RepeatMode.SHUFFLE
@@ -327,6 +337,7 @@ class PlaybackController(
                 currentArtist = currentItem?.mediaMetadata?.artist?.toString() ?: "点击曲库任意歌曲开始播放",
                 currentUri = currentItem?.localConfiguration?.uri,
                 currentCoverUrl = coverUrl,
+                currentQualityBadge = qualityBadge,
                 isPlaying = c.isPlaying,
                 playWhenReady = c.playWhenReady,
                 repeatMode = mode,
@@ -352,5 +363,6 @@ class PlaybackController(
     companion object {
         const val CLOUD_ID_PREFIX = "cloud:"
         private const val EXTRA_COVER_URL = "cover_url"
+        private const val EXTRA_QUALITY_BADGE = "quality_badge"
     }
 }

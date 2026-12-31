@@ -46,6 +46,7 @@ import com.nexuspyr.musicpro.data.model.Song
 import com.nexuspyr.musicpro.data.model.ThemeMode
 import com.nexuspyr.musicpro.ui.glass.AgslAmbientBackdrop
 import com.nexuspyr.musicpro.ui.glass.blurSubtreeWhen
+import com.nexuspyr.musicpro.ui.screen.AudioQualitySheet
 import com.nexuspyr.musicpro.ui.screen.ConfirmBatchDeleteDialog
 import com.nexuspyr.musicpro.ui.screen.FullPlayerScreen
 import com.nexuspyr.musicpro.ui.screen.HomeTab
@@ -212,6 +213,7 @@ private fun MusicProRoot(
     var showFullPlayer by remember { mutableStateOf(false) }
     var showQueueSheet by remember { mutableStateOf(false) }
     var showSettingsSheet by remember { mutableStateOf(false) }
+    var showQualitySheet by remember { mutableStateOf(false) }
     var optionTargetSong by remember { mutableStateOf<Song?>(null) }
     var detailTargetSong by remember { mutableStateOf<Song?>(null) }
     var showBatchDeleteConfirm by remember { mutableStateOf(false) }
@@ -223,13 +225,15 @@ private fun MusicProRoot(
     }
 
     BackHandler(
-        enabled = showSettingsSheet ||
+        enabled = showQualitySheet ||
+            showSettingsSheet ||
             showFullPlayer ||
             (activeTab == HomeTab.CLOUD && cloudState.selectedPlaylist != null) ||
             state.isMultiSelectMode ||
             state.isSearchExpanded,
     ) {
         when {
+            showQualitySheet -> showQualitySheet = false
             showSettingsSheet -> showSettingsSheet = false
             showFullPlayer -> showFullPlayer = false
             activeTab == HomeTab.CLOUD && cloudState.selectedPlaylist != null -> viewModel.closeCloudPlaylist()
@@ -283,6 +287,7 @@ private fun MusicProRoot(
             onCloudLoginClick = onLaunchNeteaseLogin,
             onCloudRefreshClick = { viewModel.restoreNeteaseSession() },
             onCloudLogoutClick = { viewModel.logoutNetease() },
+            onOpenQualitySheet = { showQualitySheet = true },
             onCloudSearchQueryChange = { viewModel.updateCloudSearchQuery(it) },
             onCloudSearchSubmit = { viewModel.executeCloudSearch() },
             onOpenCloudPlaylist = { viewModel.openCloudPlaylist(it) },
@@ -313,6 +318,7 @@ private fun MusicProRoot(
                 onCycleRepeatMode = { viewModel.playbackController.cycleRepeatMode() },
                 onToggleFavorite = { state.currentSong?.let(viewModel::toggleFavorite) },
                 onOpenQueue = { showQueueSheet = true },
+                onOpenQualitySheet = { showQualitySheet = true },
             )
         }
 
@@ -330,6 +336,10 @@ private fun MusicProRoot(
                 onPauseOnUnplugChange = { viewModel.setPauseOnUnplug(it) },
                 onAutoResumeChange = { viewModel.setAutoResumeOnFocus(it) },
                 onExcludeRecordingsChange = { viewModel.setExcludeRecordings(it) },
+                onQualityClick = {
+                    showSettingsSheet = false
+                    showQualitySheet = true
+                },
                 onNeteaseLoginClick = {
                     showSettingsSheet = false
                     activeTab = HomeTab.CLOUD
@@ -340,6 +350,18 @@ private fun MusicProRoot(
                     viewModel.logoutNetease()
                 },
                 onDismiss = { showSettingsSheet = false },
+            )
+        }
+
+        AnimatedVisibility(
+            visible = showQualitySheet,
+            enter = fadeIn() + slideInVertically(initialOffsetY = { it / 2 }),
+            exit = fadeOut() + slideOutVertically(targetOffsetY = { it / 2 }),
+        ) {
+            AudioQualitySheet(
+                selectedQuality = state.settings.neteaseQuality,
+                onSelectQuality = { viewModel.setNeteaseQuality(it) },
+                onDismiss = { showQualitySheet = false },
             )
         }
 

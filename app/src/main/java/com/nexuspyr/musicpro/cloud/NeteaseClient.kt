@@ -99,23 +99,26 @@ class NeteaseClient(
         return parseTrackList(songs)
     }
 
-    fun fetchSongStream(songId: Long, level: String = "exhigh"): NeteaseStreamInfo? {
+    fun fetchSongStream(songId: Long, quality: NeteaseAudioQuality = NeteaseAudioQuality.EXHIGH): NeteaseStreamInfo? {
         val payload = JSONObject()
             .put("ids", "[$songId]")
-            .put("level", level)
-            .put("encodeType", "mp3")
+            .put("level", quality.level)
+            .put("encodeType", if (quality.isLosslessOrHigher) "flac" else "mp3")
+            .apply {
+                if (quality == NeteaseAudioQuality.SKY) put("immerseType", "c51")
+            }
 
         val eapiResp = runCatching {
             post("/api/song/enhance/player/url/v1", JSONObject(payload.toString()), authenticated = true, useEapi = true)
         }.getOrNull()
-        extractStream(eapiResp)?.let { info ->
+        extractStream(eapiResp, quality.level)?.let { info ->
             if (!info.isTrial) return info
         }
 
         val weapiResp = runCatching {
             post("/api/song/enhance/player/url/v1", payload, authenticated = true, useEapi = false)
         }.getOrNull()
-        return extractStream(weapiResp) ?: extractStream(eapiResp)
+        return extractStream(weapiResp, quality.level) ?: extractStream(eapiResp, quality.level)
     }
 
     fun fetchLyrics(songId: Long): String? {
@@ -134,7 +137,7 @@ class NeteaseClient(
         runCatching { post("/api/logout", JSONObject(), authenticated = true) }
     }
 
-    private fun extractStream(resp: JSONObject?): NeteaseStreamInfo? {
+    private fun extractStream(resp: JSONObject?, requestedLevel: String): NeteaseStreamInfo? {
         val item = resp?.optJSONArray("data")?.optJSONObject(0) ?: return null
         val url = normalizeHttps(item.optString("url"))
         if (url.isBlank() || url == "null") return null
@@ -142,8 +145,10 @@ class NeteaseClient(
         val isTrial = trialObj != null && trialObj != JSONObject.NULL && trialObj.toString() != "null"
         return NeteaseStreamInfo(
             url = url,
+            actualLevel = item.optString("level").ifBlank { requestedLevel },
             bitrate = item.optInt("br", 0),
             type = item.optString("type", "mp3"),
+            sizeBytes = item.optLong("size", 0L),
             isTrial = isTrial,
         )
     }

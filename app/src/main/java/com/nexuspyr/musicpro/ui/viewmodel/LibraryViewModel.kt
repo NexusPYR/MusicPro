@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.nexuspyr.musicpro.cloud.NeteaseAccount
+import com.nexuspyr.musicpro.cloud.NeteaseAudioQuality
 import com.nexuspyr.musicpro.cloud.NeteasePlaylist
 import com.nexuspyr.musicpro.cloud.NeteaseRepository
 import com.nexuspyr.musicpro.cloud.NeteaseTrack
@@ -79,6 +80,8 @@ class LibraryViewModel(
 ) : ViewModel() {
 
     private val controls = MutableStateFlow(FilterControls())
+
+    private var lastPlayedCloudTrack: NeteaseTrack? = null
 
     private val _cloudState = MutableStateFlow(CloudUiState())
     val cloudState: StateFlow<CloudUiState> = _cloudState.asStateFlow()
@@ -305,6 +308,21 @@ class LibraryViewModel(
         viewModelScope.launch { repository.setExcludeRecordings(enabled) }
     }
 
+    fun setNeteaseQuality(quality: NeteaseAudioQuality) {
+        viewModelScope.launch {
+            repository.setNeteaseQuality(quality)
+            val activeCloudId = uiState.value.playback.currentCloudSongId
+            val activeTrack = lastPlayedCloudTrack?.takeIf { it.id == activeCloudId }
+            if (activeTrack != null) {
+                val resumePos = playbackProgress.value.positionMs
+                _messages.tryEmit("正在切换至「${quality.label}」音质...")
+                playCloudTrackInternal(activeTrack, quality, startPositionMs = resumePos)
+            } else {
+                _messages.tryEmit("网易云默认音质已设为：${quality.label}（${quality.badge}）")
+            }
+        }
+    }
+
     // ================= NETEASE CLOUD MUSIC =================
 
     fun onNeteaseCookieCaptured(rawCookie: String) {
@@ -396,25 +414,43 @@ class LibraryViewModel(
 
     fun playCloudTrack(track: NeteaseTrack) {
         if (_cloudState.value.resolvingTrackId != null) return
+        val selectedQuality = uiState.value.settings.neteaseQuality
         viewModelScope.launch {
-            _cloudState.update { it.copy(resolvingTrackId = track.id) }
-            runCatching { neteaseRepository.resolveStream(track.id) }
-                .onSuccess { stream ->
-                    _cloudState.update { it.copy(resolvingTrackId = null) }
-                    if (stream == null || stream.url.isBlank()) {
-                        _messages.tryEmit("该曲目暂无可用音源或需要相应版权/会员权限")
-                    } else {
-                        playbackController.playCloudTrack(track, stream.url)
-                        if (stream.isTrial) {
-                            _messages.tryEmit("正在试听《${track.title}》（官方试听片段）")
-                        }
+            playCloudTrackInternal(track, selectedQuality, startPositionMs = 0L)
+        }
+    }
+
+    private suspend fun playCloudTrackInternal(
+        track: NeteaseTrack,
+        quality: NeteaseAudioQuality,
+        startPositionMs: Long,
+    ) {
+        _cloudState.update { it.copy(resolvingTrackId = track.id) }
+        runCatching { neteaseRepository.resolveStream(track.id, quality) }
+            .onSuccess { stream ->
+                _cloudState.update { it.copy(resolvingTrackId = null) }
+                if (stream == null || stream.url.isBlank()) {
+                    _messages.tryEmit("该曲目在「${quality.label}」档位暂无可用音源，可切换其他音质重试")
+                } else {
+                    lastPlayedCloudTrack = track
+                    val badge = stream.displayBadge
+                    playbackController.playCloudTrack(
+                        track = track,
+                        streamUrl = stream.url,
+                        qualityBadge = badge,
+                        startPositionMs = startPositionMs,
+                    )
+                    if (stream.isTrial) {
+                        _messages.tryEmit("正在试听《${track.title}》（官方试听 · $badge）")
+                    } else if (startPositionMs > 0L) {
+                        _messages.tryEmit("已切换音质：$badge")
                     }
                 }
-                .onFailure { err ->
-                    _cloudState.update { it.copy(resolvingTrackId = null) }
-                    _messages.tryEmit("获取播放地址失败：${err.localizedMessage ?: "网络异常"}")
-                }
-        }
+            }
+            .onFailure { err ->
+                _cloudState.update { it.copy(resolvingTrackId = null) }
+                _messages.tryEmit("获取播放地址失败：${err.localizedMessage ?: "网络异常"}")
+            }
     }
 
     fun logoutNetease() {

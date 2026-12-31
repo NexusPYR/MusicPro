@@ -28,6 +28,7 @@ import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudQueue
+import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
@@ -51,6 +52,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.nexuspyr.musicpro.cloud.NeteaseAudioQuality
 import com.nexuspyr.musicpro.cloud.NeteasePlaylist
 import com.nexuspyr.musicpro.cloud.NeteaseTrack
 import com.nexuspyr.musicpro.ui.components.CoverArt
@@ -62,6 +64,7 @@ import com.nexuspyr.musicpro.util.FormatUtils
 @Composable
 fun CloudMusicContent(
     cloudState: CloudUiState,
+    selectedQuality: NeteaseAudioQuality,
     currentCloudSongId: Long?,
     isPlaying: Boolean,
     getCachedRemote: (String, Int) -> ImageBitmap?,
@@ -69,6 +72,7 @@ fun CloudMusicContent(
     onLoginClick: () -> Unit,
     onRefreshClick: () -> Unit,
     onLogoutClick: () -> Unit,
+    onQualityClick: () -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onSearchSubmit: () -> Unit,
     onOpenPlaylist: (NeteasePlaylist) -> Unit,
@@ -163,6 +167,45 @@ fun CloudMusicContent(
                         onQueryChange = onSearchQueryChange,
                         onSearchSubmit = onSearchSubmit,
                     )
+                }
+
+                item(key = "cloud_quality_bar", contentType = "cloud_quality_bar") {
+                    val qShape = remember { RoundedCornerShape(14.dp) }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(qShape)
+                            .background(palette.surface)
+                            .border(0.8.dp, palette.borderTop, qShape)
+                            .clickable(onClick = onQualityClick)
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.HighQuality,
+                            contentDescription = null,
+                            tint = palette.accent,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "网易云播放音质",
+                            color = palette.textPrimary,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            text = "${selectedQuality.label} · ${selectedQuality.badge}",
+                            color = palette.accent,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(palette.accentSoft)
+                                .padding(horizontal = 8.dp, vertical = 3.dp),
+                        )
+                    }
                 }
 
                 if (cloudState.searchResults.isNotEmpty()) {

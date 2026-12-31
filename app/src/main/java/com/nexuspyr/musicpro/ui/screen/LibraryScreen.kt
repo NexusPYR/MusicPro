@@ -125,6 +125,7 @@ fun LibraryScreen(
     onCloudLoginClick: () -> Unit,
     onCloudRefreshClick: () -> Unit,
     onCloudLogoutClick: () -> Unit,
+    onOpenQualitySheet: () -> Unit,
     onCloudSearchQueryChange: (String) -> Unit,
     onCloudSearchSubmit: () -> Unit,
     onOpenCloudPlaylist: (NeteasePlaylist) -> Unit,
@@ -169,6 +170,7 @@ fun LibraryScreen(
             if (activeTab == HomeTab.CLOUD) {
                 CloudMusicContent(
                     cloudState = cloudState,
+                    selectedQuality = state.settings.neteaseQuality,
                     currentCloudSongId = state.playback.currentCloudSongId,
                     isPlaying = state.playback.isPlaying,
                     getCachedRemote = getCachedRemoteCover,
@@ -176,6 +178,7 @@ fun LibraryScreen(
                     onLoginClick = onCloudLoginClick,
                     onRefreshClick = onCloudRefreshClick,
                     onLogoutClick = onCloudLogoutClick,
+                    onQualityClick = onOpenQualitySheet,
                     onSearchQueryChange = onCloudSearchQueryChange,
                     onSearchSubmit = onCloudSearchSubmit,
                     onOpenPlaylist = onOpenCloudPlaylist,

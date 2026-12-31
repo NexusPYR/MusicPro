@@ -64,8 +64,11 @@ class NeteaseRepository(
         client.searchSongs(keywords)
     }
 
-    suspend fun resolveStream(songId: Long): NeteaseStreamInfo? = withContext(Dispatchers.IO) {
-        client.fetchSongStream(songId)
+    suspend fun resolveStream(
+        songId: Long,
+        quality: NeteaseAudioQuality = NeteaseAudioQuality.EXHIGH,
+    ): NeteaseStreamInfo? = withContext(Dispatchers.IO) {
+        client.fetchSongStream(songId, quality)
     }
 
     suspend fun loadCloudLyrics(songId: Long): ParsedLyrics = withContext(Dispatchers.IO) {

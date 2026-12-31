@@ -2,6 +2,7 @@ package com.nexuspyr.musicpro.data.model
 
 import android.net.Uri
 import androidx.compose.runtime.Immutable
+import com.nexuspyr.musicpro.cloud.NeteaseAudioQuality
 
 @Immutable
 data class Song(
@@ -49,6 +50,7 @@ data class AppSettings(
     val autoResumeOnFocus: Boolean = true,
     val minDurationSec: Int = 60,
     val excludeRecordings: Boolean = true,
+    val neteaseQuality: NeteaseAudioQuality = NeteaseAudioQuality.EXHIGH,
 )
 
 @Immutable

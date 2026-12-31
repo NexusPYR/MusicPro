@@ -45,4 +45,22 @@ class NeteaseCryptoTest {
         assertEquals(json, parts[1])
         assertEquals(32, parts[2].length)
     }
+
+    @Test
+    fun `netease audio quality resolves all 8 official tiers and formats stream badges`() {
+        assertEquals(8, NeteaseAudioQuality.entries.size)
+        assertEquals(NeteaseAudioQuality.JYMASTER, NeteaseAudioQuality.fromLevel("jymaster"))
+        assertEquals(NeteaseAudioQuality.SKY, NeteaseAudioQuality.fromLevel("SKY"))
+        assertEquals(NeteaseAudioQuality.EXHIGH, NeteaseAudioQuality.fromLevel("unknown"))
+
+        val lossless = NeteaseStreamInfo(
+            url = "https://example.com/a.flac",
+            actualLevel = "lossless",
+            bitrate = 960000,
+            type = "flac",
+            sizeBytes = 32_000_000L,
+            isTrial = false,
+        )
+        assertEquals("SQ · FLAC · 960kbps", lossless.displayBadge)
+    }
 }
