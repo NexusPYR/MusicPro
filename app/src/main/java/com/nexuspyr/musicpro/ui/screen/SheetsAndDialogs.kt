@@ -1,13 +1,19 @@
 package com.nexuspyr.musicpro.ui.screen
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -41,9 +47,18 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -150,13 +165,16 @@ fun QueueBottomSheet(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * In-composition Settings sheet hosted inside ThemeRevealHost so tapping Light/Dark/System
+ * emits a unified 120Hz circular reveal wave across BOTH this sheet and the library behind it.
+ */
 @Composable
-fun SettingsBottomSheet(
+fun SettingsOverlaySheet(
     settings: AppSettings,
     lastScan: ScanSummary?,
     neteaseAccount: NeteaseAccount?,
-    onThemeChange: (ThemeMode) -> Unit,
+    onThemeChange: (ThemeMode, Offset) -> Unit,
     onPauseOnUnplugChange: (Boolean) -> Unit,
     onAutoResumeChange: (Boolean) -> Unit,
     onExcludeRecordingsChange: (Boolean) -> Unit,
@@ -165,40 +183,76 @@ fun SettingsBottomSheet(
     onDismiss: () -> Unit,
 ) {
     val palette = LocalGlassPalette.current
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        containerColor = palette.sheetSurface,
+    val sheetShape = remember { RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp) }
+    val scrimInteraction = remember { MutableInteractionSource() }
+    val cardInteraction = remember { MutableInteractionSource() }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = if (palette.isDark) 0.45f else 0.28f))
+            .clickable(interactionSource = scrimInteraction, indication = null, onClick = onDismiss),
+        contentAlignment = Alignment.BottomCenter,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp),
+                .clip(sheetShape)
+                .background(palette.sheetSurface)
+                .border(1.dp, palette.borderTop, sheetShape)
+                .clickable(interactionSource = cardInteraction, indication = null, onClick = {})
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 14.dp)
+                .padding(bottom = 14.dp),
         ) {
-            Text(
-                text = "偏好设置",
-                color = palette.textPrimary,
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold,
+            // Drag handle bar
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .width(40.dp)
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(palette.textSecondary.copy(alpha = 0.35f)),
             )
             Spacer(modifier = Modifier.height(14.dp))
 
-            Text("外观主题", color = palette.textSecondary, fontSize = 13.sp)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "偏好设置",
+                    color = palette.textPrimary,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
+                    Icon(Icons.Rounded.Close, contentDescription = "关闭", tint = palette.textSecondary)
+                }
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Text("外观主题（点击体验圆形波纹过渡）", color = palette.textSecondary, fontSize = 12.sp)
             Spacer(modifier = Modifier.height(8.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 ThemeMode.entries.forEach { mode ->
+                    var chipCenter by remember { mutableStateOf(Offset.Unspecified) }
                     FilterChip(
                         selected = settings.themeMode == mode,
-                        onClick = { onThemeChange(mode) },
+                        onClick = { onThemeChange(mode, chipCenter) },
                         label = { Text(mode.label, fontSize = 13.sp) },
+                        modifier = Modifier.onGloballyPositioned { coords ->
+                            chipCenter = coords.boundsInRoot().center
+                        },
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(10.dp))
             HorizontalDivider(color = palette.borderBottom)
 
             SettingSwitchRow(
@@ -371,7 +425,7 @@ fun SongOptionsBottomSheet(
 private fun SheetActionItem(
     icon: ImageVector,
     label: String,
-    tint: androidx.compose.ui.graphics.Color,
+    tint: Color,
     onClick: () -> Unit,
 ) {
     Row(

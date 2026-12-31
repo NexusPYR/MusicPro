@@ -69,6 +69,7 @@ private data class FilterControls(
     val selectedIds: Set<Long> = emptySet(),
     val isScanning: Boolean = false,
     val lastScanSummary: ScanSummary? = null,
+    val optimisticThemeMode: ThemeMode? = null,
 )
 
 class LibraryViewModel(
@@ -115,7 +116,7 @@ class LibraryViewModel(
             selectedIds = ctrl.selectedIds,
             isScanning = ctrl.isScanning,
             lastScanSummary = ctrl.lastScanSummary,
-            settings = settings,
+            settings = ctrl.optimisticThemeMode?.let { settings.copy(themeMode = it) } ?: settings,
             playback = playback,
         )
     }.stateIn(
@@ -288,6 +289,7 @@ class LibraryViewModel(
     }
 
     fun setThemeMode(mode: ThemeMode) {
+        controls.update { it.copy(optimisticThemeMode = mode) }
         viewModelScope.launch { repository.setThemeMode(mode) }
     }
 

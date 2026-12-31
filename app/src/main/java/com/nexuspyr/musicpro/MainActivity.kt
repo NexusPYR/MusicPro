@@ -23,6 +23,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -37,10 +38,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nexuspyr.musicpro.data.model.Song
+import com.nexuspyr.musicpro.data.model.ThemeMode
 import com.nexuspyr.musicpro.ui.glass.AgslAmbientBackdrop
 import com.nexuspyr.musicpro.ui.glass.blurSubtreeWhen
 import com.nexuspyr.musicpro.ui.screen.ConfirmBatchDeleteDialog
@@ -50,10 +53,13 @@ import com.nexuspyr.musicpro.ui.screen.LibraryScreen
 import com.nexuspyr.musicpro.ui.screen.NeteaseLoginActivity
 import com.nexuspyr.musicpro.ui.screen.QueueBottomSheet
 import com.nexuspyr.musicpro.ui.screen.ScanOptionsDialog
-import com.nexuspyr.musicpro.ui.screen.SettingsBottomSheet
+import com.nexuspyr.musicpro.ui.screen.SettingsOverlaySheet
 import com.nexuspyr.musicpro.ui.screen.SongDetailsDialog
 import com.nexuspyr.musicpro.ui.screen.SongOptionsBottomSheet
 import com.nexuspyr.musicpro.ui.theme.MusicProTheme
+import com.nexuspyr.musicpro.ui.theme.ThemeRevealHost
+import com.nexuspyr.musicpro.ui.theme.rememberThemeRevealController
+import com.nexuspyr.musicpro.ui.theme.resolvesToDark
 import com.nexuspyr.musicpro.ui.viewmodel.LibraryViewModel
 
 class MainActivity : ComponentActivity() {
@@ -123,20 +129,37 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val state by viewModel.uiState.collectAsStateWithLifecycle()
-            MusicProTheme(themeMode = state.settings.themeMode) {
-                MusicProRoot(
-                    viewModel = viewModel,
-                    showScanDialog = showScanDialogState.value,
-                    onRequestScan = { requestAudioPermissionsOrShowDialog() },
-                    onDismissScanDialog = { showScanDialogState.value = false },
-                    onPickFolder = { folderPickerLauncher.launch(null) },
-                    onLaunchNeteaseLogin = {
-                        neteaseLoginLauncher.launch(
-                            NeteaseLoginActivity.createIntent(this, clearCookies = false),
-                        )
-                    },
-                    onCopyPath = { copyPathToClipboard(it) },
-                )
+            val revealController = rememberThemeRevealController()
+            val systemDark = isSystemInDarkTheme()
+
+            ThemeRevealHost(controller = revealController) {
+                MusicProTheme(
+                    themeMode = state.settings.themeMode,
+                    instantSwitch = revealController.isRevealing,
+                ) {
+                    MusicProRoot(
+                        viewModel = viewModel,
+                        showScanDialog = showScanDialogState.value,
+                        onRequestScan = { requestAudioPermissionsOrShowDialog() },
+                        onDismissScanDialog = { showScanDialogState.value = false },
+                        onPickFolder = { folderPickerLauncher.launch(null) },
+                        onLaunchNeteaseLogin = {
+                            neteaseLoginLauncher.launch(
+                                NeteaseLoginActivity.createIntent(this, clearCookies = false),
+                            )
+                        },
+                        onAnimatedThemeChange = { newMode, origin ->
+                            val oldDark = state.settings.themeMode.resolvesToDark(systemDark)
+                            val newDark = newMode.resolvesToDark(systemDark)
+                            revealController.animateThemeSwitch(
+                                originInRoot = origin,
+                                willVisualDarkChange = oldDark != newDark,
+                                commitTheme = { viewModel.setThemeMode(newMode) },
+                            )
+                        },
+                        onCopyPath = { copyPathToClipboard(it) },
+                    )
+                }
             }
         }
     }
@@ -178,6 +201,7 @@ private fun MusicProRoot(
     onDismissScanDialog: () -> Unit,
     onPickFolder: () -> Unit,
     onLaunchNeteaseLogin: () -> Unit,
+    onAnimatedThemeChange: (ThemeMode, Offset) -> Unit,
     onCopyPath: (String) -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -199,12 +223,14 @@ private fun MusicProRoot(
     }
 
     BackHandler(
-        enabled = showFullPlayer ||
+        enabled = showSettingsSheet ||
+            showFullPlayer ||
             (activeTab == HomeTab.CLOUD && cloudState.selectedPlaylist != null) ||
             state.isMultiSelectMode ||
             state.isSearchExpanded,
     ) {
         when {
+            showSettingsSheet -> showSettingsSheet = false
             showFullPlayer -> showFullPlayer = false
             activeTab == HomeTab.CLOUD && cloudState.selectedPlaylist != null -> viewModel.closeCloudPlaylist()
             state.isMultiSelectMode -> viewModel.exitMultiSelect()
@@ -290,6 +316,33 @@ private fun MusicProRoot(
             )
         }
 
+        // In-composition Settings sheet so Circular Reveal sweeps smoothly across it + the library
+        AnimatedVisibility(
+            visible = showSettingsSheet,
+            enter = fadeIn() + slideInVertically(initialOffsetY = { it / 2 }),
+            exit = fadeOut() + slideOutVertically(targetOffsetY = { it / 2 }),
+        ) {
+            SettingsOverlaySheet(
+                settings = state.settings,
+                lastScan = state.lastScanSummary,
+                neteaseAccount = cloudState.account,
+                onThemeChange = onAnimatedThemeChange,
+                onPauseOnUnplugChange = { viewModel.setPauseOnUnplug(it) },
+                onAutoResumeChange = { viewModel.setAutoResumeOnFocus(it) },
+                onExcludeRecordingsChange = { viewModel.setExcludeRecordings(it) },
+                onNeteaseLoginClick = {
+                    showSettingsSheet = false
+                    activeTab = HomeTab.CLOUD
+                    onLaunchNeteaseLogin()
+                },
+                onNeteaseLogoutClick = {
+                    showSettingsSheet = false
+                    viewModel.logoutNetease()
+                },
+                onDismiss = { showSettingsSheet = false },
+            )
+        }
+
         SnackbarHost(
             hostState = snackbarHostState,
             modifier = Modifier
@@ -306,28 +359,6 @@ private fun MusicProRoot(
             onSelectIndex = { viewModel.playbackController.skipToQueueIndex(it) },
             onRemoveIndex = { viewModel.playbackController.removeFromQueue(it) },
             onDismiss = { showQueueSheet = false },
-        )
-    }
-
-    if (showSettingsSheet) {
-        SettingsBottomSheet(
-            settings = state.settings,
-            lastScan = state.lastScanSummary,
-            neteaseAccount = cloudState.account,
-            onThemeChange = { viewModel.setThemeMode(it) },
-            onPauseOnUnplugChange = { viewModel.setPauseOnUnplug(it) },
-            onAutoResumeChange = { viewModel.setAutoResumeOnFocus(it) },
-            onExcludeRecordingsChange = { viewModel.setExcludeRecordings(it) },
-            onNeteaseLoginClick = {
-                showSettingsSheet = false
-                activeTab = HomeTab.CLOUD
-                onLaunchNeteaseLogin()
-            },
-            onNeteaseLogoutClick = {
-                showSettingsSheet = false
-                viewModel.logoutNetease()
-            },
-            onDismiss = { showSettingsSheet = false },
         )
     }
 

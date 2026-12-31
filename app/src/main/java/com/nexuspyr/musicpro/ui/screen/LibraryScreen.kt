@@ -698,7 +698,6 @@ private fun MiniPlayerPill(
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalGlassPalette.current
-    val pillFill = if (palette.isDark) Color(0xEB152038) else Color(0xF5FFFFFF)
 
     GlassSurface(
         modifier = modifier
@@ -708,7 +707,7 @@ private fun MiniPlayerPill(
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(28.dp),
         elevated = true,
-        backgroundColor = pillFill,
+        backgroundColor = palette.miniPlayerSurface,
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(
