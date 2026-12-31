@@ -1,0 +1,497 @@
+package com.nexuspyr.musicpro.ui.screen
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.rounded.Checklist
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Transform
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.nexuspyr.musicpro.data.model.AppSettings
+import com.nexuspyr.musicpro.data.model.ScanSummary
+import com.nexuspyr.musicpro.data.model.Song
+import com.nexuspyr.musicpro.data.model.ThemeMode
+import com.nexuspyr.musicpro.player.QueueEntry
+import com.nexuspyr.musicpro.ui.theme.LocalGlassPalette
+import com.nexuspyr.musicpro.util.FormatUtils
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun QueueBottomSheet(
+    queue: List<QueueEntry>,
+    currentIndex: Int,
+    onSelectIndex: (Int) -> Unit,
+    onRemoveIndex: (Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val palette = LocalGlassPalette.current
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = palette.sheetSurface,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+        ) {
+            Text(
+                text = "当前播放队列（${queue.size} 首）",
+                color = palette.textPrimary,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold,
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            if (queue.isEmpty()) {
+                Text(
+                    text = "播放队列为空，点击曲库任意歌曲即可开始播放。",
+                    color = palette.textSecondary,
+                    fontSize = 14.sp,
+                    modifier = Modifier.padding(vertical = 24.dp),
+                )
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 380.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    itemsIndexed(queue, key = { index, item -> "${item.id}_$index" }) { index, item ->
+                        val isCurrent = index == currentIndex
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    onSelectIndex(index)
+                                    onDismiss()
+                                }
+                                .padding(vertical = 8.dp, horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.MusicNote,
+                                contentDescription = null,
+                                tint = if (isCurrent) palette.accent else palette.textSecondary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = item.title,
+                                    color = if (isCurrent) palette.accent else palette.textPrimary,
+                                    fontSize = 14.sp,
+                                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = item.artist,
+                                    color = palette.textSecondary,
+                                    fontSize = 12.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            IconButton(onClick = { onRemoveIndex(index) }) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "从队列移除",
+                                    tint = palette.textSecondary,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsBottomSheet(
+    settings: AppSettings,
+    lastScan: ScanSummary?,
+    onThemeChange: (ThemeMode) -> Unit,
+    onPauseOnUnplugChange: (Boolean) -> Unit,
+    onAutoResumeChange: (Boolean) -> Unit,
+    onExcludeRecordingsChange: (Boolean) -> Unit,
+    onConvertNcmClick: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val palette = LocalGlassPalette.current
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = palette.sheetSurface,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+        ) {
+            Text(
+                text = "偏好设置",
+                color = palette.textPrimary,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+            )
+            Spacer(modifier = Modifier.height(14.dp))
+
+            Text("外观主题", color = palette.textSecondary, fontSize = 13.sp)
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                ThemeMode.entries.forEach { mode ->
+                    FilterChip(
+                        selected = settings.themeMode == mode,
+                        onClick = { onThemeChange(mode) },
+                        label = { Text(mode.label, fontSize = 13.sp) },
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+            HorizontalDivider(color = palette.borderBottom)
+
+            SettingSwitchRow(
+                title = "拔出耳机自动暂停",
+                subtitle = "监听 AUDIO_BECOMING_NOISY 广播避免外放尴尬",
+                checked = settings.pauseOnUnplug,
+                onCheckedChange = onPauseOnUnplugChange,
+            )
+            SettingSwitchRow(
+                title = "音频焦点恢复自动续播",
+                subtitle = "来电或短语音结束后自动恢复播放",
+                checked = settings.autoResumeOnFocus,
+                onCheckedChange = onAutoResumeChange,
+            )
+            SettingSwitchRow(
+                title = "自动过滤录音文件",
+                subtitle = "跳过 Recordings 目录与时长不足 ${settings.minDurationSec} 秒的音频",
+                checked = settings.excludeRecordings,
+                onCheckedChange = onExcludeRecordingsChange,
+            )
+
+            Spacer(modifier = Modifier.height(10.dp))
+            OutlinedButton(
+                onClick = onConvertNcmClick,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+            ) {
+                Icon(Icons.Rounded.Transform, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("选择并解析本地 .ncm 加密音频")
+            }
+
+            if (lastScan != null) {
+                Spacer(modifier = Modifier.height(12.dp))
+                Text(
+                    text = "最近同步：${lastScan.source} · ${lastScan.totalCount} 首 · 耗时 ${lastScan.elapsedMs}ms",
+                    color = palette.textSecondary,
+                    fontSize = 12.sp,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingSwitchRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    val palette = LocalGlassPalette.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, color = palette.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            Text(subtitle, color = palette.textSecondary, fontSize = 12.sp)
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SongOptionsBottomSheet(
+    song: Song,
+    onToggleFavorite: () -> Unit,
+    onAddToQueue: () -> Unit,
+    onShowDetails: () -> Unit,
+    onEnterMultiSelect: () -> Unit,
+    onRemove: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val palette = LocalGlassPalette.current
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = palette.sheetSurface,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 26.dp),
+        ) {
+            Text(
+                text = song.title,
+                color = palette.textPrimary,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = song.artist,
+                color = palette.textSecondary,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            HorizontalDivider(color = palette.borderBottom)
+
+            SheetActionItem(
+                icon = if (song.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                label = if (song.isFavorite) "取消收藏" else "加入收藏",
+                tint = if (song.isFavorite) palette.danger else palette.textPrimary,
+                onClick = {
+                    onToggleFavorite()
+                    onDismiss()
+                },
+            )
+            SheetActionItem(
+                icon = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                label = "添加到当前播放队列",
+                tint = palette.textPrimary,
+                onClick = {
+                    onAddToQueue()
+                    onDismiss()
+                },
+            )
+            SheetActionItem(
+                icon = Icons.Rounded.Info,
+                label = "查看文件详情与路径",
+                tint = palette.textPrimary,
+                onClick = {
+                    onDismiss()
+                    onShowDetails()
+                },
+            )
+            SheetActionItem(
+                icon = Icons.Rounded.Checklist,
+                label = "进入多选管理",
+                tint = palette.textPrimary,
+                onClick = {
+                    onDismiss()
+                    onEnterMultiSelect()
+                },
+            )
+            SheetActionItem(
+                icon = Icons.Rounded.DeleteOutline,
+                label = "从曲库移除",
+                tint = palette.danger,
+                onClick = {
+                    onRemove()
+                    onDismiss()
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun SheetActionItem(
+    icon: ImageVector,
+    label: String,
+    tint: androidx.compose.ui.graphics.Color,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(21.dp))
+        Spacer(modifier = Modifier.width(14.dp))
+        Text(label, color = tint, fontSize = 15.sp)
+    }
+}
+
+@Composable
+fun ScanOptionsDialog(
+    onFullScan: () -> Unit,
+    onPickFolder: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val palette = LocalGlassPalette.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = palette.sheetSurface,
+        title = { Text("同步本地音乐", color = palette.textPrimary, fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "采用 Room 增量同步策略：保留现有收藏与播放统计，仅更新新增或变动曲目。",
+                    color = palette.textSecondary,
+                    fontSize = 13.sp,
+                )
+                Button(
+                    onClick = {
+                        onDismiss()
+                        onFullScan()
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = palette.accent),
+                ) {
+                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("全盘 MediaStore 增量同步")
+                }
+                OutlinedButton(
+                    onClick = {
+                        onDismiss()
+                        onPickFolder()
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("选择指定文件夹导入 (SAF)")
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("取消") }
+        },
+    )
+}
+
+@Composable
+fun SongDetailsDialog(
+    song: Song,
+    onCopyPath: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val palette = LocalGlassPalette.current
+    val pathDisplay = song.filePath.ifBlank { song.uri.toString() }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = palette.sheetSurface,
+        title = { Text("歌曲详情", color = palette.textPrimary, fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                DetailRow("歌名", song.title)
+                DetailRow("歌手", song.artist)
+                DetailRow("专辑", song.album)
+                DetailRow("时长", FormatUtils.formatDuration(song.durationMs))
+                DetailRow("大小", FormatUtils.formatFileSize(song.fileSizeBytes))
+                DetailRow("播放次数", "${song.playCount} 次")
+                DetailRow("路径", pathDisplay)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onCopyPath(pathDisplay) }) {
+                Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("复制路径")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("关闭") }
+        },
+    )
+}
+
+@Composable
+private fun DetailRow(label: String, value: String) {
+    val palette = LocalGlassPalette.current
+    Column {
+        Text(label, color = palette.textSecondary, fontSize = 11.sp)
+        Text(value, color = palette.textPrimary, fontSize = 13.sp)
+    }
+}
+
+@Composable
+fun ConfirmBatchDeleteDialog(
+    count: Int,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val palette = LocalGlassPalette.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = palette.sheetSurface,
+        title = { Text("批量移出曲库", color = palette.textPrimary, fontWeight = FontWeight.Bold) },
+        text = {
+            Text(
+                text = "确定将选中的 $count 首歌曲从本地曲库移除吗？（不会删除手机存储中的原始音频文件）",
+                color = palette.textSecondary,
+                fontSize = 14.sp,
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm) {
+                Text("移除", color = palette.danger, fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("取消") }
+        },
+    )
+}

@@ -1,0 +1,622 @@
+package com.nexuspyr.musicpro.ui.screen
+
+import android.graphics.Bitmap
+import android.net.Uri
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.CheckBox
+import androidx.compose.material.icons.rounded.CheckBoxOutlineBlank
+import androidx.compose.material.icons.rounded.Checklist
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.nexuspyr.musicpro.data.model.Song
+import com.nexuspyr.musicpro.player.PlaybackUiState
+import com.nexuspyr.musicpro.ui.components.CoverArt
+import com.nexuspyr.musicpro.ui.glass.GlassSurface
+import com.nexuspyr.musicpro.ui.theme.LocalGlassPalette
+import com.nexuspyr.musicpro.ui.viewmodel.LibraryUiState
+import com.nexuspyr.musicpro.util.FormatUtils
+
+@Composable
+fun LibraryScreen(
+    state: LibraryUiState,
+    loadCover: suspend (Long, Uri, Int) -> Bitmap?,
+    onScanClick: () -> Unit,
+    onSettingsClick: () -> Unit,
+    onSearchExpand: (Boolean) -> Unit,
+    onSearchQueryChange: (String) -> Unit,
+    onToggleFavoritesFilter: () -> Unit,
+    onEnterMultiSelect: () -> Unit,
+    onExitMultiSelect: () -> Unit,
+    onToggleSelectAll: () -> Unit,
+    onToggleSongSelect: (Long) -> Unit,
+    onBatchFavorite: () -> Unit,
+    onBatchAddQueue: () -> Unit,
+    onBatchDeleteRequest: () -> Unit,
+    onSongClick: (Song) -> Unit,
+    onSongOptionsClick: (Song) -> Unit,
+    onToggleSongFavorite: (Song) -> Unit,
+    onMiniPlayerClick: () -> Unit,
+    onTogglePlayPause: () -> Unit,
+    onSkipNext: () -> Unit,
+    onOpenQueue: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val palette = LocalGlassPalette.current
+
+    Box(modifier = modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding(),
+        ) {
+            LibraryTopBar(
+                state = state,
+                onScanClick = onScanClick,
+                onSettingsClick = onSettingsClick,
+                onSearchExpand = onSearchExpand,
+                onSearchQueryChange = onSearchQueryChange,
+                onToggleFavoritesFilter = onToggleFavoritesFilter,
+                onEnterMultiSelect = onEnterMultiSelect,
+                onExitMultiSelect = onExitMultiSelect,
+                onToggleSelectAll = onToggleSelectAll,
+                onBatchFavorite = onBatchFavorite,
+                onBatchAddQueue = onBatchAddQueue,
+                onBatchDeleteRequest = onBatchDeleteRequest,
+            )
+
+            if (state.isScanning) {
+                LinearProgressIndicator(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp),
+                    color = palette.accent,
+                    trackColor = palette.accentSoft,
+                )
+            }
+
+            if (state.visibleSongs.isEmpty()) {
+                EmptyLibraryView(
+                    isFiltered = state.searchQuery.isNotBlank() || state.showFavoritesOnly,
+                    isScanning = state.isScanning,
+                    onScanClick = onScanClick,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                )
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    contentPadding = PaddingValues(
+                        start = 14.dp,
+                        end = 14.dp,
+                        top = 6.dp,
+                        bottom = if (state.isMultiSelectMode) 28.dp else 112.dp,
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(items = state.visibleSongs, key = { it.id }) { song ->
+                        SongListItem(
+                            song = song,
+                            isCurrent = state.playback.currentSongId == song.id,
+                            isPlaying = state.playback.currentSongId == song.id && state.playback.isPlaying,
+                            isMultiSelect = state.isMultiSelectMode,
+                            isSelected = song.id in state.selectedIds,
+                            loadCover = loadCover,
+                            onClick = {
+                                if (state.isMultiSelectMode) {
+                                    onToggleSongSelect(song.id)
+                                } else {
+                                    onSongClick(song)
+                                }
+                            },
+                            onLongClick = {
+                                if (state.isMultiSelectMode) {
+                                    onToggleSongSelect(song.id)
+                                } else {
+                                    onSongOptionsClick(song)
+                                }
+                            },
+                            onFavoriteClick = { onToggleSongFavorite(song) },
+                            onMoreClick = { onSongOptionsClick(song) },
+                        )
+                    }
+                }
+            }
+        }
+
+        if (!state.isMultiSelectMode) {
+            MiniPlayerPill(
+                playback = state.playback,
+                loadCover = loadCover,
+                onClick = onMiniPlayerClick,
+                onTogglePlayPause = onTogglePlayPause,
+                onSkipNext = onSkipNext,
+                onOpenQueue = onOpenQueue,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun LibraryTopBar(
+    state: LibraryUiState,
+    onScanClick: () -> Unit,
+    onSettingsClick: () -> Unit,
+    onSearchExpand: (Boolean) -> Unit,
+    onSearchQueryChange: (String) -> Unit,
+    onToggleFavoritesFilter: () -> Unit,
+    onEnterMultiSelect: () -> Unit,
+    onExitMultiSelect: () -> Unit,
+    onToggleSelectAll: () -> Unit,
+    onBatchFavorite: () -> Unit,
+    onBatchAddQueue: () -> Unit,
+    onBatchDeleteRequest: () -> Unit,
+) {
+    val palette = LocalGlassPalette.current
+    val modeKey = when {
+        state.isMultiSelectMode -> "multi"
+        state.isSearchExpanded -> "search"
+        else -> "normal"
+    }
+
+    GlassSurface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        shape = RoundedCornerShape(22.dp),
+        elevated = true,
+    ) {
+        AnimatedContent(
+            targetState = modeKey,
+            transitionSpec = { fadeIn() togetherWith fadeOut() },
+            label = "topBarMode",
+        ) { mode ->
+            when (mode) {
+                "multi" -> {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        IconButton(onClick = onExitMultiSelect) {
+                            Icon(Icons.Rounded.Close, contentDescription = "退出多选", tint = palette.textPrimary)
+                        }
+                        Text(
+                            text = "已选 ${state.selectedIds.size} 首",
+                            color = palette.textPrimary,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f),
+                        )
+                        val allSelected = state.visibleSongs.isNotEmpty() &&
+                            state.selectedIds.size >= state.visibleSongs.size
+                        TextButton(onClick = onToggleSelectAll) {
+                            Text(
+                                text = if (allSelected) "取消全选" else "全选",
+                                color = palette.accent,
+                                fontSize = 13.sp,
+                            )
+                        }
+                        IconButton(onClick = onBatchFavorite, enabled = state.selectedIds.isNotEmpty()) {
+                            Icon(Icons.Rounded.FavoriteBorder, contentDescription = "批量收藏", tint = palette.textPrimary)
+                        }
+                        IconButton(onClick = onBatchAddQueue, enabled = state.selectedIds.isNotEmpty()) {
+                            Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, contentDescription = "加入队列", tint = palette.textPrimary)
+                        }
+                        IconButton(onClick = onBatchDeleteRequest, enabled = state.selectedIds.isNotEmpty()) {
+                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "批量移除", tint = palette.danger)
+                        }
+                    }
+                }
+
+                "search" -> {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        IconButton(onClick = { onSearchExpand(false) }) {
+                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "返回", tint = palette.textPrimary)
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(horizontal = 4.dp),
+                            contentAlignment = Alignment.CenterStart,
+                        ) {
+                            if (state.searchQuery.isEmpty()) {
+                                Text(
+                                    text = "搜索歌名、歌手或专辑...",
+                                    color = palette.textSecondary,
+                                    fontSize = 15.sp,
+                                )
+                            }
+                            BasicTextField(
+                                value = state.searchQuery,
+                                onValueChange = onSearchQueryChange,
+                                singleLine = true,
+                                textStyle = TextStyle(color = palette.textPrimary, fontSize = 15.sp),
+                                cursorBrush = SolidColor(palette.accent),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                        if (state.searchQuery.isNotEmpty()) {
+                            IconButton(onClick = { onSearchQueryChange("") }) {
+                                Icon(Icons.Rounded.Close, contentDescription = "清空", tint = palette.textSecondary)
+                            }
+                        }
+                    }
+                }
+
+                else -> {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 16.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Music Pro",
+                                color = palette.textPrimary,
+                                fontSize = 19.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                text = if (state.showFavoritesOnly) {
+                                    "我的收藏 · ${state.visibleSongs.size} 首"
+                                } else {
+                                    "本地曲库 · ${state.allSongs.size} 首"
+                                },
+                                color = palette.textSecondary,
+                                fontSize = 12.sp,
+                            )
+                        }
+                        IconButton(onClick = { onSearchExpand(true) }) {
+                            Icon(Icons.Rounded.Search, contentDescription = "搜索", tint = palette.textPrimary)
+                        }
+                        IconButton(onClick = onToggleFavoritesFilter) {
+                            Icon(
+                                imageVector = if (state.showFavoritesOnly) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                contentDescription = "收藏筛选",
+                                tint = if (state.showFavoritesOnly) palette.danger else palette.textPrimary,
+                            )
+                        }
+                        IconButton(onClick = onScanClick) {
+                            Icon(Icons.Rounded.FolderOpen, contentDescription = "扫描本地音乐", tint = palette.textPrimary)
+                        }
+                        IconButton(onClick = onEnterMultiSelect) {
+                            Icon(Icons.Rounded.Checklist, contentDescription = "批量管理", tint = palette.textPrimary)
+                        }
+                        IconButton(onClick = onSettingsClick) {
+                            Icon(Icons.Rounded.Settings, contentDescription = "设置", tint = palette.textPrimary)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun SongListItem(
+    song: Song,
+    isCurrent: Boolean,
+    isPlaying: Boolean,
+    isMultiSelect: Boolean,
+    isSelected: Boolean,
+    loadCover: suspend (Long, Uri, Int) -> Bitmap?,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    onFavoriteClick: () -> Unit,
+    onMoreClick: () -> Unit,
+) {
+    val palette = LocalGlassPalette.current
+    val highlightFill = when {
+        isSelected -> palette.accentSoft
+        isCurrent -> palette.accentSoft.copy(alpha = 0.24f)
+        else -> null
+    }
+
+    GlassSurface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+        shape = RoundedCornerShape(18.dp),
+        backgroundColor = highlightFill,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (isMultiSelect) {
+                Icon(
+                    imageVector = if (isSelected) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank,
+                    contentDescription = null,
+                    tint = if (isSelected) palette.accent else palette.textSecondary,
+                    modifier = Modifier
+                        .padding(end = 10.dp)
+                        .size(22.dp),
+                )
+            }
+
+            CoverArt(
+                songId = song.id,
+                uri = song.uri,
+                loadCover = loadCover,
+                modifier = Modifier.size(48.dp),
+                shape = RoundedCornerShape(12.dp),
+                targetPx = 192,
+                iconSize = 22.dp,
+            )
+
+            Spacer(modifier = Modifier.width(12.dp))
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = song.title,
+                    color = if (isCurrent) palette.accent else palette.textPrimary,
+                    fontSize = 15.sp,
+                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = buildString {
+                        append(song.artist)
+                        if (song.durationMs > 0L) {
+                            append(" · ")
+                            append(FormatUtils.formatDuration(song.durationMs))
+                        }
+                        if (isPlaying) append(" · 播放中")
+                    },
+                    color = palette.textSecondary,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            if (!isMultiSelect) {
+                IconButton(onClick = onFavoriteClick, modifier = Modifier.size(36.dp)) {
+                    Icon(
+                        imageVector = if (song.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                        contentDescription = "收藏",
+                        tint = if (song.isFavorite) palette.danger else palette.textSecondary,
+                        modifier = Modifier.size(19.dp),
+                    )
+                }
+                IconButton(onClick = onMoreClick, modifier = Modifier.size(36.dp)) {
+                    Icon(
+                        imageVector = Icons.Rounded.MoreVert,
+                        contentDescription = "更多操作",
+                        tint = palette.textSecondary,
+                        modifier = Modifier.size(19.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmptyLibraryView(
+    isFiltered: Boolean,
+    isScanning: Boolean,
+    onScanClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val palette = LocalGlassPalette.current
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.padding(32.dp),
+        ) {
+            if (isScanning) {
+                CircularProgressIndicator(color = palette.accent)
+                Spacer(modifier = Modifier.height(14.dp))
+                Text("正在后台扫描本地曲库...", color = palette.textSecondary, fontSize = 14.sp)
+            } else {
+                Icon(
+                    imageVector = Icons.Rounded.LibraryMusic,
+                    contentDescription = null,
+                    tint = palette.accent.copy(alpha = 0.75f),
+                    modifier = Modifier.size(56.dp),
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                Text(
+                    text = if (isFiltered) "没有匹配的歌曲" else "曲库还是空的",
+                    color = palette.textPrimary,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = if (isFiltered) "试试更换关键词或关闭收藏筛选" else "点击下方按钮扫描设备音频或导入指定目录",
+                    color = palette.textSecondary,
+                    fontSize = 13.sp,
+                )
+                if (!isFiltered) {
+                    Spacer(modifier = Modifier.height(18.dp))
+                    Button(
+                        onClick = onScanClick,
+                        colors = ButtonDefaults.buttonColors(containerColor = palette.accent),
+                        shape = RoundedCornerShape(20.dp),
+                    ) {
+                        Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("扫描本地音乐")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MiniPlayerPill(
+    playback: PlaybackUiState,
+    loadCover: suspend (Long, Uri, Int) -> Bitmap?,
+    onClick: () -> Unit,
+    onTogglePlayPause: () -> Unit,
+    onSkipNext: () -> Unit,
+    onOpenQueue: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val palette = LocalGlassPalette.current
+    val progress = if (playback.durationMs > 0L) {
+        (playback.positionMs.toFloat() / playback.durationMs.toFloat()).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
+
+    GlassSurface(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(28.dp))
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(28.dp),
+        elevated = true,
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CoverArt(
+                    songId = playback.currentSongId,
+                    uri = playback.currentUri,
+                    loadCover = loadCover,
+                    modifier = Modifier.size(44.dp),
+                    shape = CircleShape,
+                    targetPx = 192,
+                    iconSize = 20.dp,
+                )
+
+                Spacer(modifier = Modifier.width(12.dp))
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = playback.currentTitle,
+                        color = palette.textPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = playback.currentArtist,
+                        color = palette.textSecondary,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+
+                IconButton(
+                    onClick = onTogglePlayPause,
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(palette.accentSoft),
+                ) {
+                    Icon(
+                        imageVector = if (playback.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        contentDescription = "播放或暂停",
+                        tint = palette.accent,
+                    )
+                }
+                IconButton(onClick = onSkipNext) {
+                    Icon(Icons.Rounded.SkipNext, contentDescription = "下一首", tint = palette.textPrimary)
+                }
+                IconButton(onClick = onOpenQueue) {
+                    Icon(Icons.AutoMirrored.Rounded.QueueMusic, contentDescription = "播放队列", tint = palette.textPrimary)
+                }
+            }
+
+            if (playback.durationMs > 0L) {
+                LinearProgressIndicator(
+                    progress = { progress },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(2.dp),
+                    color = palette.accent,
+                    trackColor = palette.borderBottom,
+                )
+            }
+        }
+    }
+}

@@ -1,0 +1,28 @@
+# Gradle & Build
+.gradle/
+build/
+app/build/
+local.properties
+*.apk
+*.aab
+*.ap_
+*.zip
+*.jks
+*.keystore
+keystore.properties
+
+# IDE
+.idea/
+*.iml
+.kotlin/
+.cxx/
+captures/
+.navigation/
+output.json
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Temp
+_orig_ref/
