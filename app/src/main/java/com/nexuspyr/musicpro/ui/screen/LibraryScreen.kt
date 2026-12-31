@@ -74,6 +74,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nexuspyr.musicpro.cloud.CloudSearchTab
 import com.nexuspyr.musicpro.cloud.NeteasePlaylist
 import com.nexuspyr.musicpro.cloud.NeteaseTrack
 import com.nexuspyr.musicpro.data.model.Song
@@ -126,11 +127,14 @@ fun LibraryScreen(
     onCloudRefreshClick: () -> Unit,
     onCloudLogoutClick: () -> Unit,
     onOpenQualitySheet: () -> Unit,
+    onOpenDailyRecommend: () -> Unit,
     onCloudSearchQueryChange: (String) -> Unit,
+    onCloudSearchTabChange: (CloudSearchTab) -> Unit,
     onCloudSearchSubmit: () -> Unit,
+    onHotWordClick: (String) -> Unit,
     onOpenCloudPlaylist: (NeteasePlaylist) -> Unit,
-    onCloseCloudPlaylist: () -> Unit,
-    onPlayCloudTrack: (NeteaseTrack) -> Unit,
+    onCloseCloudCollection: () -> Unit,
+    onPlayCloudTrack: (NeteaseTrack, List<NeteaseTrack>) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalGlassPalette.current
@@ -179,10 +183,13 @@ fun LibraryScreen(
                     onRefreshClick = onCloudRefreshClick,
                     onLogoutClick = onCloudLogoutClick,
                     onQualityClick = onOpenQualitySheet,
+                    onOpenDailyRecommend = onOpenDailyRecommend,
                     onSearchQueryChange = onCloudSearchQueryChange,
+                    onSearchTabChange = onCloudSearchTabChange,
                     onSearchSubmit = onCloudSearchSubmit,
+                    onHotWordClick = onHotWordClick,
                     onOpenPlaylist = onOpenCloudPlaylist,
-                    onClosePlaylist = onCloseCloudPlaylist,
+                    onCloseCollection = onCloseCloudCollection,
                     onPlayTrack = onPlayCloudTrack,
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                 )

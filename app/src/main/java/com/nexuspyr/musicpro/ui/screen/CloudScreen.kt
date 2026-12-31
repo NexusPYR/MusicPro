@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -26,24 +27,29 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.AccountCircle
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudQueue
 import androidx.compose.material.icons.rounded.HighQuality
+import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
@@ -52,6 +58,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.nexuspyr.musicpro.cloud.CloudSearchTab
+import com.nexuspyr.musicpro.cloud.HotSearchWord
 import com.nexuspyr.musicpro.cloud.NeteaseAudioQuality
 import com.nexuspyr.musicpro.cloud.NeteasePlaylist
 import com.nexuspyr.musicpro.cloud.NeteaseTrack
@@ -73,15 +81,18 @@ fun CloudMusicContent(
     onRefreshClick: () -> Unit,
     onLogoutClick: () -> Unit,
     onQualityClick: () -> Unit,
+    onOpenDailyRecommend: () -> Unit,
     onSearchQueryChange: (String) -> Unit,
+    onSearchTabChange: (CloudSearchTab) -> Unit,
     onSearchSubmit: () -> Unit,
+    onHotWordClick: (String) -> Unit,
     onOpenPlaylist: (NeteasePlaylist) -> Unit,
-    onClosePlaylist: () -> Unit,
-    onPlayTrack: (NeteaseTrack) -> Unit,
+    onCloseCollection: () -> Unit,
+    onPlayTrack: (NeteaseTrack, List<NeteaseTrack>) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalGlassPalette.current
-    val playlist = cloudState.selectedPlaylist
+    val collectionTitle = cloudState.selectedCollectionTitle
 
     Column(modifier = modifier.fillMaxSize()) {
         if (cloudState.isLoading) {
@@ -94,21 +105,21 @@ fun CloudMusicContent(
             )
         }
 
-        if (playlist != null) {
-            // Playlist detail header
+        if (collectionTitle != null) {
+            // Unified detail view for Playlist OR Daily Recommend 30
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 14.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(onClick = onClosePlaylist, modifier = Modifier.size(36.dp)) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "返回歌单", tint = palette.textPrimary)
+                IconButton(onClick = onCloseCollection, modifier = Modifier.size(36.dp)) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "返回", tint = palette.textPrimary)
                 }
                 Spacer(modifier = Modifier.width(6.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = playlist.name,
+                        text = collectionTitle,
                         color = palette.textPrimary,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
@@ -116,10 +127,24 @@ fun CloudMusicContent(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = "共 ${cloudState.playlistTracks.size.takeIf { it > 0 } ?: playlist.trackCount} 首",
+                        text = cloudState.selectedCollectionSubtitle,
                         color = palette.textSecondary,
                         fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
+                }
+                if (cloudState.selectedCollectionTracks.isNotEmpty()) {
+                    TextButton(
+                        onClick = {
+                            val tracks = cloudState.selectedCollectionTracks
+                            onPlayTrack(tracks.first(), tracks)
+                        },
+                    ) {
+                        Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(2.dp))
+                        Text("播放全部", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    }
                 }
             }
 
@@ -129,7 +154,7 @@ fun CloudMusicContent(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 items(
-                    items = cloudState.playlistTracks,
+                    items = cloudState.selectedCollectionTracks,
                     key = { it.id },
                     contentType = { "cloud_track" },
                 ) { track ->
@@ -140,7 +165,7 @@ fun CloudMusicContent(
                         isResolving = cloudState.resolvingTrackId == track.id,
                         getCachedRemote = getCachedRemote,
                         loadRemote = loadRemote,
-                        onClick = { onPlayTrack(track) },
+                        onClick = { onPlayTrack(track, cloudState.selectedCollectionTracks) },
                     )
                 }
             }
@@ -150,17 +175,7 @@ fun CloudMusicContent(
                 contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 118.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                item(key = "account_card", contentType = "account_card") {
-                    CloudAccountCard(
-                        cloudState = cloudState,
-                        getCachedRemote = getCachedRemote,
-                        loadRemote = loadRemote,
-                        onLoginClick = onLoginClick,
-                        onRefreshClick = onRefreshClick,
-                        onLogoutClick = onLogoutClick,
-                    )
-                }
-
+                // 1. Search bar (always at top so online search is 1 tap away)
                 item(key = "cloud_search", contentType = "cloud_search") {
                     CloudSearchBox(
                         query = cloudState.searchQuery,
@@ -169,91 +184,170 @@ fun CloudMusicContent(
                     )
                 }
 
-                item(key = "cloud_quality_bar", contentType = "cloud_quality_bar") {
-                    val qShape = remember { RoundedCornerShape(14.dp) }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(qShape)
-                            .background(palette.surface)
-                            .border(0.8.dp, palette.borderTop, qShape)
-                            .clickable(onClick = onQualityClick)
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.HighQuality,
-                            contentDescription = null,
-                            tint = palette.accent,
-                            modifier = Modifier.size(20.dp),
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "网易云播放音质",
-                            color = palette.textPrimary,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Text(
-                            text = "${selectedQuality.label} · ${selectedQuality.badge}",
-                            color = palette.accent,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(palette.accentSoft)
-                                .padding(horizontal = 8.dp, vertical = 3.dp),
-                        )
+                // 2. Search mode (when user typed a query or submitted search)
+                if (cloudState.hasSearched || cloudState.searchQuery.isNotBlank()) {
+                    item(key = "search_tabs", contentType = "search_tabs") {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            CloudSearchTab.entries.forEach { tab ->
+                                FilterChip(
+                                    selected = cloudState.searchTab == tab,
+                                    onClick = { onSearchTabChange(tab) },
+                                    label = { Text(tab.label, fontSize = 13.sp) },
+                                )
+                            }
+                            Spacer(modifier = Modifier.weight(1f))
+                            TextButton(onClick = { onSearchQueryChange("") }) {
+                                Text("返回发现页", fontSize = 12.sp)
+                            }
+                        }
                     }
-                }
 
-                if (cloudState.searchResults.isNotEmpty()) {
-                    item(key = "search_header", contentType = "section_header") {
-                        Text(
-                            text = "云端搜索结果（${cloudState.searchResults.size}）",
-                            color = palette.textSecondary,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(start = 4.dp, top = 2.dp),
-                        )
+                    if (cloudState.searchTab == CloudSearchTab.SONGS) {
+                        if (cloudState.searchSongs.isNotEmpty()) {
+                            items(
+                                items = cloudState.searchSongs,
+                                key = { "search_song_${it.id}" },
+                                contentType = { "cloud_track" },
+                            ) { track ->
+                                CloudTrackRow(
+                                    track = track,
+                                    isCurrent = currentCloudSongId == track.id,
+                                    isPlaying = currentCloudSongId == track.id && isPlaying,
+                                    isResolving = cloudState.resolvingTrackId == track.id,
+                                    getCachedRemote = getCachedRemote,
+                                    loadRemote = loadRemote,
+                                    onClick = { onPlayTrack(track, cloudState.searchSongs) },
+                                )
+                            }
+                        } else if (cloudState.hasSearched && !cloudState.isLoading) {
+                            item(key = "empty_search") {
+                                Text(
+                                    text = "没有找到匹配的单曲，试试换个关键词",
+                                    color = palette.textSecondary,
+                                    fontSize = 13.sp,
+                                    modifier = Modifier.padding(vertical = 24.dp, horizontal = 8.dp),
+                                )
+                            }
+                        }
+                    } else {
+                        if (cloudState.searchPlaylists.isNotEmpty()) {
+                            items(
+                                items = cloudState.searchPlaylists,
+                                key = { "search_pl_${it.id}" },
+                                contentType = { "cloud_playlist" },
+                            ) { item ->
+                                CloudPlaylistRow(
+                                    playlist = item,
+                                    getCachedRemote = getCachedRemote,
+                                    loadRemote = loadRemote,
+                                    onClick = { onOpenPlaylist(item) },
+                                )
+                            }
+                        } else if (cloudState.hasSearched && !cloudState.isLoading) {
+                            item(key = "empty_search_pl") {
+                                Text(
+                                    text = "没有找到匹配的歌单",
+                                    color = palette.textSecondary,
+                                    fontSize = 13.sp,
+                                    modifier = Modifier.padding(vertical = 24.dp, horizontal = 8.dp),
+                                )
+                            }
+                        }
                     }
-                    items(
-                        items = cloudState.searchResults,
-                        key = { "search_${it.id}" },
-                        contentType = { "cloud_track" },
-                    ) { track ->
-                        CloudTrackRow(
-                            track = track,
-                            isCurrent = currentCloudSongId == track.id,
-                            isPlaying = currentCloudSongId == track.id && isPlaying,
-                            isResolving = cloudState.resolvingTrackId == track.id,
+                } else {
+                    // 3. Hot search quick chips
+                    if (cloudState.hotSearch.isNotEmpty()) {
+                        item(key = "hot_search", contentType = "hot_search") {
+                            HotSearchRow(
+                                words = cloudState.hotSearch,
+                                onWordClick = onHotWordClick,
+                            )
+                        }
+                    }
+
+                    // 4. Account + Quality compact card
+                    item(key = "account_card", contentType = "account_card") {
+                        CloudAccountCard(
+                            cloudState = cloudState,
+                            selectedQuality = selectedQuality,
                             getCachedRemote = getCachedRemote,
                             loadRemote = loadRemote,
-                            onClick = { onPlayTrack(track) },
+                            onLoginClick = onLoginClick,
+                            onRefreshClick = onRefreshClick,
+                            onLogoutClick = onLogoutClick,
+                            onQualityClick = onQualityClick,
                         )
                     }
-                } else if (cloudState.playlists.isNotEmpty()) {
-                    item(key = "playlists_header", contentType = "section_header") {
-                        Text(
-                            text = "我的云端歌单（${cloudState.playlists.size}）",
-                            color = palette.textSecondary,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(start = 4.dp, top = 2.dp),
-                        )
+
+                    // 5. Daily Recommend 30 card (for signed-in accounts)
+                    if (cloudState.account != null) {
+                        item(key = "daily_recommend_banner", contentType = "daily_banner") {
+                            DailyRecommendBanner(
+                                count = cloudState.dailyRecommend.size,
+                                previewTitle = cloudState.dailyRecommend.firstOrNull()?.title,
+                                onClick = onOpenDailyRecommend,
+                            )
+                        }
                     }
-                    items(
-                        items = cloudState.playlists,
-                        key = { it.id },
-                        contentType = { "cloud_playlist" },
-                    ) { item ->
-                        CloudPlaylistRow(
-                            playlist = item,
-                            getCachedRemote = getCachedRemote,
-                            loadRemote = loadRemote,
-                            onClick = { onOpenPlaylist(item) },
-                        )
+
+                    // 6. Recommended Playlists Horizontal Shelf (Discover NetEase catalog)
+                    if (cloudState.recommendedPlaylists.isNotEmpty()) {
+                        item(key = "rec_playlists_header", contentType = "section_header") {
+                            Text(
+                                text = "发现 · 推荐歌单",
+                                color = palette.textPrimary,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(start = 4.dp, top = 2.dp),
+                            )
+                        }
+                        item(key = "rec_playlists_row", contentType = "rec_playlists_row") {
+                            LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                contentPadding = PaddingValues(horizontal = 2.dp),
+                            ) {
+                                items(
+                                    items = cloudState.recommendedPlaylists,
+                                    key = { "rec_${it.id}" },
+                                ) { playlist ->
+                                    RecommendedPlaylistCard(
+                                        playlist = playlist,
+                                        getCachedRemote = getCachedRemote,
+                                        loadRemote = loadRemote,
+                                        onClick = { onOpenPlaylist(playlist) },
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // 7. User's full playlists (created + collected)
+                    if (cloudState.userPlaylists.isNotEmpty()) {
+                        item(key = "user_playlists_header", contentType = "section_header") {
+                            Text(
+                                text = "我的歌单（${cloudState.userPlaylists.size}）",
+                                color = palette.textPrimary,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(start = 4.dp, top = 4.dp),
+                            )
+                        }
+                        items(
+                            items = cloudState.userPlaylists,
+                            key = { "user_pl_${it.id}" },
+                            contentType = { "cloud_playlist" },
+                        ) { item ->
+                            CloudPlaylistRow(
+                                playlist = item,
+                                getCachedRemote = getCachedRemote,
+                                loadRemote = loadRemote,
+                                onClick = { onOpenPlaylist(item) },
+                            )
+                        }
                     }
                 }
             }
@@ -262,67 +356,221 @@ fun CloudMusicContent(
 }
 
 @Composable
+private fun HotSearchRow(
+    words: List<HotSearchWord>,
+    onWordClick: (String) -> Unit,
+) {
+    val palette = LocalGlassPalette.current
+    val chipShape = remember { RoundedCornerShape(12.dp) }
+    LazyRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        item(key = "hot_icon") {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Rounded.LocalFireDepartment,
+                    contentDescription = null,
+                    tint = palette.danger,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(modifier = Modifier.width(2.dp))
+                Text("热搜", color = palette.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+        items(words, key = { it.word }) { item ->
+            Text(
+                text = item.word,
+                color = palette.textPrimary,
+                fontSize = 12.sp,
+                maxLines = 1,
+                modifier = Modifier
+                    .clip(chipShape)
+                    .background(palette.surface)
+                    .border(0.7.dp, palette.borderTop, chipShape)
+                    .clickable { onWordClick(item.word) }
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun DailyRecommendBanner(
+    count: Int,
+    previewTitle: String?,
+    onClick: () -> Unit,
+) {
+    val palette = LocalGlassPalette.current
+    val shape = remember { RoundedCornerShape(18.dp) }
+    val gradient = remember(palette.accent, palette.surfaceElevated) {
+        Brush.horizontalGradient(
+            colors = listOf(
+                palette.accent.copy(alpha = 0.28f),
+                palette.surfaceElevated,
+            ),
+        )
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(gradient)
+            .border(1.dp, palette.accent.copy(alpha = 0.45f), shape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(44.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(palette.accent),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.AutoAwesome,
+                contentDescription = null,
+                tint = if (palette.isDark) androidx.compose.ui.graphics.Color(0xFF071320) else androidx.compose.ui.graphics.Color.White,
+                modifier = Modifier.size(24.dp),
+            )
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "每日歌曲推荐${if (count > 0) " · $count 首" else ""}",
+                color = palette.textPrimary,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = if (!previewTitle.isNullOrBlank()) "今日主打：《$previewTitle》等" else "根据你的网易云听歌偏好实时生成",
+                color = palette.textSecondary,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Icon(Icons.Rounded.PlayArrow, contentDescription = "打开日推", tint = palette.accent, modifier = Modifier.size(26.dp))
+    }
+}
+
+@Composable
+private fun RecommendedPlaylistCard(
+    playlist: NeteasePlaylist,
+    getCachedRemote: (String, Int) -> ImageBitmap?,
+    loadRemote: suspend (String, Int) -> ImageBitmap?,
+    onClick: () -> Unit,
+) {
+    val palette = LocalGlassPalette.current
+    val shape = remember { RoundedCornerShape(14.dp) }
+    Column(
+        modifier = Modifier
+            .width(124.dp)
+            .clip(shape)
+            .background(palette.surface)
+            .border(0.7.dp, palette.borderTop, shape)
+            .clickable(onClick = onClick)
+            .padding(8.dp),
+    ) {
+        CoverArt(
+            songId = null,
+            uri = null,
+            getCachedCover = { _, _ -> null },
+            loadCover = { _, _, _ -> null },
+            remoteUrl = playlist.coverUrl,
+            getCachedRemote = getCachedRemote,
+            loadRemote = loadRemote,
+            modifier = Modifier.size(108.dp),
+            shape = RoundedCornerShape(10.dp),
+            targetPx = 220,
+            iconSize = 28.dp,
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = playlist.name,
+            color = palette.textPrimary,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 2,
+            lineHeight = 16.sp,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
 private fun CloudAccountCard(
     cloudState: CloudUiState,
+    selectedQuality: NeteaseAudioQuality,
     getCachedRemote: (String, Int) -> ImageBitmap?,
     loadRemote: suspend (String, Int) -> ImageBitmap?,
     onLoginClick: () -> Unit,
     onRefreshClick: () -> Unit,
     onLogoutClick: () -> Unit,
+    onQualityClick: () -> Unit,
 ) {
     val palette = LocalGlassPalette.current
     val account = cloudState.account
 
     GlassSurface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(18.dp),
         elevated = true,
     ) {
         if (account == null) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(16.dp),
+                    .padding(14.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
                         imageVector = Icons.Rounded.CloudQueue,
                         contentDescription = null,
                         tint = palette.accent,
-                        modifier = Modifier.size(26.dp),
+                        modifier = Modifier.size(24.dp),
                     )
                     Spacer(modifier = Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "网易云音乐 · 官方直连",
+                            text = "网易云账号 · 官方直连",
                             color = palette.textPrimary,
-                            fontSize = 15.sp,
+                            fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,
                         )
                         Text(
-                            text = "无需自建后端 · Android Keystore AES-GCM 加密保存会话",
+                            text = "登录解锁每日推荐、个人歌单、红心同步与无损/母带音质",
                             color = palette.textSecondary,
                             fontSize = 11.sp,
                         )
                     }
                 }
-                Spacer(modifier = Modifier.height(12.dp))
-                Button(
-                    onClick = onLoginClick,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = palette.accent),
-                ) {
-                    Icon(Icons.Rounded.AccountCircle, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("官方网页登录网易云账号")
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = onLoginClick,
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = palette.accent),
+                    ) {
+                        Icon(Icons.Rounded.AccountCircle, contentDescription = null, modifier = Modifier.size(17.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("登录网易云", fontSize = 13.sp)
+                    }
+                    TextButton(onClick = onQualityClick) {
+                        Icon(Icons.Rounded.HighQuality, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(selectedQuality.badge, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
                 }
             }
         } else {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 CoverArt(
@@ -333,47 +581,52 @@ private fun CloudAccountCard(
                     remoteUrl = account.avatarUrl,
                     getCachedRemote = getCachedRemote,
                     loadRemote = loadRemote,
-                    modifier = Modifier.size(44.dp),
+                    modifier = Modifier.size(40.dp),
                     shape = CircleShape,
                     targetPx = 128,
-                    iconSize = 22.dp,
+                    iconSize = 20.dp,
                 )
-                Spacer(modifier = Modifier.width(12.dp))
+                Spacer(modifier = Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = account.nickname,
                             color = palette.textPrimary,
-                            fontSize = 15.sp,
+                            fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
                         )
                         if (account.isVip) {
-                            Spacer(modifier = Modifier.width(6.dp))
+                            Spacer(modifier = Modifier.width(5.dp))
                             Text(
                                 text = "VIP",
                                 color = palette.accent,
-                                fontSize = 10.sp,
+                                fontSize = 9.sp,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
+                                    .clip(RoundedCornerShape(5.dp))
                                     .background(palette.accentSoft)
                                     .padding(horizontal = 5.dp, vertical = 1.dp),
                             )
                         }
                     }
                     Text(
-                        text = "已同步 ${cloudState.playlists.size} 个歌单 · Keystore 加密会话",
-                        color = palette.textSecondary,
+                        text = "音质：${selectedQuality.label} (${selectedQuality.badge}) · 点击切换",
+                        color = palette.accent,
                         fontSize = 11.sp,
+                        modifier = Modifier.clickable(onClick = onQualityClick),
                     )
                 }
-                IconButton(onClick = onRefreshClick, modifier = Modifier.size(36.dp)) {
-                    Icon(Icons.Rounded.Refresh, contentDescription = "刷新歌单", tint = palette.textPrimary, modifier = Modifier.size(20.dp))
+                IconButton(onClick = onQualityClick, modifier = Modifier.size(34.dp)) {
+                    Icon(Icons.Rounded.HighQuality, contentDescription = "音质设置", tint = palette.accent, modifier = Modifier.size(20.dp))
                 }
-                IconButton(onClick = onLogoutClick, modifier = Modifier.size(36.dp)) {
-                    Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = "退出登录", tint = palette.danger, modifier = Modifier.size(20.dp))
+                IconButton(onClick = onRefreshClick, modifier = Modifier.size(34.dp)) {
+                    Icon(Icons.Rounded.Refresh, contentDescription = "刷新", tint = palette.textPrimary, modifier = Modifier.size(19.dp))
+                }
+                IconButton(onClick = onLogoutClick, modifier = Modifier.size(34.dp)) {
+                    Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = "退出登录", tint = palette.danger, modifier = Modifier.size(19.dp))
                 }
             }
         }
@@ -401,7 +654,7 @@ private fun CloudSearchBox(
         Spacer(modifier = Modifier.width(8.dp))
         Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
             if (query.isEmpty()) {
-                Text("搜索网易云歌曲、歌手...", color = palette.textSecondary, fontSize = 14.sp)
+                Text("联网搜索网易云全曲库（单曲 / 歌单）...", color = palette.textSecondary, fontSize = 13.sp)
             }
             BasicTextField(
                 value = query,
@@ -452,8 +705,8 @@ private fun CloudPlaylistRow(
             remoteUrl = playlist.coverUrl,
             getCachedRemote = getCachedRemote,
             loadRemote = loadRemote,
-            modifier = Modifier.size(50.dp),
-            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.size(48.dp),
+            shape = RoundedCornerShape(11.dp),
             targetPx = 160,
             iconSize = 22.dp,
         )

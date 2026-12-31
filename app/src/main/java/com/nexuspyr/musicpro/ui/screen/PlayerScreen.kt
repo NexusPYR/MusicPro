@@ -33,6 +33,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
@@ -91,6 +92,7 @@ fun FullPlayerScreen(
     playback: PlaybackUiState,
     progressFlow: StateFlow<PlaybackProgress>,
     currentSong: Song?,
+    isCurrentLiked: Boolean,
     getCachedLocalCover: (Long, Int) -> ImageBitmap?,
     loadLocalCover: suspend (Long, Uri, Int) -> ImageBitmap?,
     getCachedRemoteCover: (String, Int) -> ImageBitmap?,
@@ -103,6 +105,7 @@ fun FullPlayerScreen(
     onSeekTo: (Long) -> Unit,
     onCycleRepeatMode: () -> Unit,
     onToggleFavorite: () -> Unit,
+    onOpenComments: () -> Unit,
     onOpenQueue: () -> Unit,
     onOpenQualitySheet: () -> Unit,
     modifier: Modifier = Modifier,
@@ -114,6 +117,7 @@ fun FullPlayerScreen(
 
     var showLyrics by remember { mutableStateOf(false) }
     var lyrics by remember(playback.currentMediaId) { mutableStateOf(ParsedLyrics(emptyList(), false)) }
+    var isLoadingLyrics by remember(playback.currentMediaId) { mutableStateOf(false) }
     var isSeeking by remember { mutableStateOf(false) }
     var sliderDragMs by remember { mutableFloatStateOf(0f) }
 
@@ -133,7 +137,18 @@ fun FullPlayerScreen(
     }
 
     LaunchedEffect(playback.currentMediaId) {
+        isLoadingLyrics = true
         lyrics = loadLyrics(currentSong, playback.currentCloudSongId)
+        isLoadingLyrics = false
+    }
+
+    val activeLyricIndex = remember(lyrics, progress.positionMs) {
+        LyricsParser.findActiveLineIndex(lyrics, progress.positionMs)
+    }
+    val previewLyric = if (activeLyricIndex in lyrics.lines.indices) {
+        lyrics.lines[activeLyricIndex]
+    } else {
+        lyrics.lines.firstOrNull()
     }
 
     val scrimAlpha = (1f - (dragOffsetY.value / 700f)).coerceIn(0.20f, 1f)
@@ -199,7 +214,7 @@ fun FullPlayerScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
             Box(
                 modifier = Modifier
@@ -215,27 +230,66 @@ fun FullPlayerScreen(
                     if (lyricsVisible) {
                         LyricsPane(
                             lyrics = lyrics,
-                            positionMs = progress.positionMs,
+                            isLoading = isLoadingLyrics,
+                            activeIndex = activeLyricIndex,
                             onLineTap = { timeMs ->
                                 if (lyrics.isSynced) onSeekTo(timeMs)
                             },
                         )
                     } else {
-                        VinylArtwork(
-                            songId = playback.currentSongId,
-                            uri = playback.currentUri,
-                            remoteUrl = playback.currentCoverUrl,
-                            rotationDegrees = vinylRotation.value,
-                            getCachedLocalCover = getCachedLocalCover,
-                            loadLocalCover = loadLocalCover,
-                            getCachedRemoteCover = getCachedRemoteCover,
-                            loadRemoteCover = loadRemoteCover,
-                        )
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                        ) {
+                            VinylArtwork(
+                                songId = playback.currentSongId,
+                                uri = playback.currentUri,
+                                remoteUrl = playback.currentCoverUrl,
+                                rotationDegrees = vinylRotation.value,
+                                getCachedLocalCover = getCachedLocalCover,
+                                loadLocalCover = loadLocalCover,
+                                getCachedRemoteCover = getCachedRemoteCover,
+                                loadRemoteCover = loadRemoteCover,
+                            )
+                            Spacer(modifier = Modifier.height(22.dp))
+                            // Live single-line lyric preview directly beneath the vinyl (tap to expand)
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 8.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Text(
+                                    text = when {
+                                        isLoadingLyrics -> "正在从网易云加载同步歌词..."
+                                        previewLyric != null -> previewLyric.text
+                                        else -> "轻点查看歌词"
+                                    },
+                                    color = if (previewLyric != null) palette.textPrimary else palette.textSecondary,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    textAlign = TextAlign.Center,
+                                )
+                                if (!previewLyric?.translation.isNullOrBlank()) {
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = previewLyric?.translation.orEmpty(),
+                                        color = palette.textSecondary,
+                                        fontSize = 12.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        textAlign = TextAlign.Center,
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -245,7 +299,7 @@ fun FullPlayerScreen(
                     Text(
                         text = playback.currentTitle,
                         color = palette.textPrimary,
-                        fontSize = 21.sp,
+                        fontSize = 20.sp,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -277,18 +331,28 @@ fun FullPlayerScreen(
                         }
                     }
                 }
-                IconButton(onClick = onToggleFavorite, enabled = currentSong != null) {
-                    val isFav = currentSong?.isFavorite == true
+                IconButton(onClick = onOpenComments) {
                     Icon(
-                        imageVector = if (isFav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                        imageVector = Icons.AutoMirrored.Rounded.Chat,
+                        contentDescription = "网易云评论",
+                        tint = palette.textPrimary,
+                        modifier = Modifier.size(23.dp),
+                    )
+                }
+                IconButton(
+                    onClick = onToggleFavorite,
+                    enabled = currentSong != null || playback.currentCloudSongId != null,
+                ) {
+                    Icon(
+                        imageVector = if (isCurrentLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                         contentDescription = "收藏",
-                        tint = if (isFav) palette.danger else palette.textPrimary,
-                        modifier = Modifier.size(26.dp),
+                        tint = if (isCurrentLiked) palette.danger else palette.textPrimary,
+                        modifier = Modifier.size(25.dp),
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
             val durationMs = progress.durationMs.coerceAtLeast(1L)
             val displayPosMs = if (isSeeking) sliderDragMs.toLong() else progress.positionMs
@@ -326,7 +390,7 @@ fun FullPlayerScreen(
                 )
             }
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -353,7 +417,7 @@ fun FullPlayerScreen(
 
                 Box(
                     modifier = Modifier
-                        .size(68.dp)
+                        .size(66.dp)
                         .clip(CircleShape)
                         .background(palette.accent)
                         .clickable(onClick = onTogglePlayPause),
@@ -381,7 +445,7 @@ fun FullPlayerScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(10.dp))
         }
     }
 }
@@ -405,7 +469,7 @@ private fun VinylArtwork(
     }
     Box(
         modifier = Modifier
-            .size(276.dp)
+            .size(264.dp)
             .graphicsLayer { rotationZ = rotationDegrees }
             .clip(CircleShape)
             .background(vinylBrush)
@@ -421,11 +485,11 @@ private fun VinylArtwork(
             getCachedRemote = getCachedRemoteCover,
             loadRemote = loadRemoteCover,
             modifier = Modifier
-                .size(188.dp)
+                .size(180.dp)
                 .border(3.dp, Color(0xFF0D0F14), CircleShape),
             shape = CircleShape,
             targetPx = 512,
-            iconSize = 54.dp,
+            iconSize = 52.dp,
         )
         Box(
             modifier = Modifier
@@ -440,10 +504,21 @@ private fun VinylArtwork(
 @Composable
 private fun LyricsPane(
     lyrics: ParsedLyrics,
-    positionMs: Long,
+    isLoading: Boolean,
+    activeIndex: Int,
     onLineTap: (Long) -> Unit,
 ) {
     val palette = LocalGlassPalette.current
+    if (isLoading) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text(
+                text = "正在从网易云加载同步歌词...",
+                color = palette.textSecondary,
+                fontSize = 14.sp,
+            )
+        }
+        return
+    }
     if (lyrics.lines.isEmpty()) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text(
@@ -457,11 +532,7 @@ private fun LyricsPane(
         return
     }
 
-    val activeIndex = remember(lyrics, positionMs) {
-        LyricsParser.findActiveLineIndex(lyrics, positionMs)
-    }
     val listState = rememberLazyListState()
-
     LaunchedEffect(activeIndex) {
         if (activeIndex >= 0) {
             listState.animateScrollToItem((activeIndex - 2).coerceAtLeast(0))
@@ -477,18 +548,31 @@ private fun LyricsPane(
     ) {
         itemsIndexed(lyrics.lines) { index, line ->
             val isActive = index == activeIndex
-            Text(
-                text = line.text,
-                color = if (isActive) palette.accent else palette.textSecondary.copy(alpha = 0.8f),
-                fontSize = if (isActive) 18.sp else 15.sp,
-                fontWeight = if (isActive) FontWeight.Bold else FontWeight.Normal,
-                textAlign = TextAlign.Center,
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(10.dp))
                     .clickable(enabled = lyrics.isSynced) { onLineTap(line.timeMs) }
                     .padding(vertical = 4.dp, horizontal = 8.dp),
-            )
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    text = line.text,
+                    color = if (isActive) palette.accent else palette.textSecondary.copy(alpha = 0.85f),
+                    fontSize = if (isActive) 18.sp else 15.sp,
+                    fontWeight = if (isActive) FontWeight.Bold else FontWeight.Normal,
+                    textAlign = TextAlign.Center,
+                )
+                if (!line.translation.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = line.translation,
+                        color = if (isActive) palette.textPrimary.copy(alpha = 0.9f) else palette.textSecondary.copy(alpha = 0.65f),
+                        fontSize = if (isActive) 14.sp else 12.sp,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            }
         }
     }
 }

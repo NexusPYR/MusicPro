@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
@@ -36,9 +37,11 @@ import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.ThumbUpOffAlt
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -59,6 +62,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -68,12 +72,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nexuspyr.musicpro.cloud.NeteaseAccount
 import com.nexuspyr.musicpro.cloud.NeteaseAudioQuality
+import com.nexuspyr.musicpro.cloud.NeteaseComment
 import com.nexuspyr.musicpro.data.model.AppSettings
 import com.nexuspyr.musicpro.data.model.ScanSummary
 import com.nexuspyr.musicpro.data.model.Song
 import com.nexuspyr.musicpro.data.model.ThemeMode
 import com.nexuspyr.musicpro.player.QueueEntry
+import com.nexuspyr.musicpro.ui.components.CoverArt
 import com.nexuspyr.musicpro.ui.theme.LocalGlassPalette
+import com.nexuspyr.musicpro.ui.viewmodel.CommentsUiState
 import com.nexuspyr.musicpro.util.FormatUtils
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -708,6 +715,269 @@ fun AudioQualitySheet(
             }
         }
     }
+}
+
+@Composable
+fun CommentsOverlaySheet(
+    commentsState: CommentsUiState,
+    getCachedRemote: (String, Int) -> ImageBitmap?,
+    loadRemote: suspend (String, Int) -> ImageBitmap?,
+    onLoadMore: () -> Unit,
+    onDismiss: () -> Unit,
+    cardModifier: Modifier = Modifier,
+) {
+    val palette = LocalGlassPalette.current
+    val sheetShape = remember { RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp) }
+    val scrimInteraction = remember { MutableInteractionSource() }
+    val cardInteraction = remember { MutableInteractionSource() }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = if (palette.isDark) 0.52f else 0.32f))
+            .clickable(interactionSource = scrimInteraction, indication = null, onClick = onDismiss),
+        contentAlignment = Alignment.BottomCenter,
+    ) {
+        Column(
+            modifier = cardModifier
+                .fillMaxWidth()
+                .heightIn(min = 340.dp, max = 600.dp)
+                .clip(sheetShape)
+                .background(palette.sheetSurface)
+                .border(1.dp, palette.borderTop, sheetShape)
+                .clickable(interactionSource = cardInteraction, indication = null, onClick = {})
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 14.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .width(40.dp)
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(palette.textSecondary.copy(alpha = 0.35f)),
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (commentsState.totalCount > 0L) {
+                            "网易云评论（${formatCommentCount(commentsState.totalCount)}）"
+                        } else {
+                            "网易云评论"
+                        },
+                        color = palette.textPrimary,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    if (commentsState.songTitle.isNotBlank()) {
+                        Text(
+                            text = commentsState.songTitle,
+                            color = palette.textSecondary,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
+                    Icon(Icons.Rounded.Close, contentDescription = "关闭评论", tint = palette.textSecondary)
+                }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            HorizontalDivider(color = palette.borderBottom)
+
+            when {
+                commentsState.isLoading -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(220.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        CircularProgressIndicator(color = palette.accent)
+                    }
+                }
+                commentsState.hotComments.isEmpty() && commentsState.latestComments.isEmpty() -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(200.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("暂无网易云评论", color = palette.textSecondary, fontSize = 14.sp)
+                    }
+                }
+                else -> {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxWidth().weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        if (commentsState.hotComments.isNotEmpty()) {
+                            item(key = "hot_header") {
+                                Text(
+                                    text = "精彩评论",
+                                    color = palette.accent,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(top = 10.dp),
+                                )
+                            }
+                            itemsIndexed(
+                                items = commentsState.hotComments,
+                                key = { idx, c -> "hot_${c.commentId}_$idx" },
+                            ) { _, comment ->
+                                CommentItemRow(comment, getCachedRemote, loadRemote)
+                            }
+                        }
+
+                        if (commentsState.latestComments.isNotEmpty()) {
+                            item(key = "latest_header") {
+                                Text(
+                                    text = "最新评论",
+                                    color = palette.textPrimary,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(top = 12.dp),
+                                )
+                            }
+                            itemsIndexed(
+                                items = commentsState.latestComments,
+                                key = { idx, c -> "lat_${c.commentId}_$idx" },
+                            ) { _, comment ->
+                                CommentItemRow(comment, getCachedRemote, loadRemote)
+                            }
+                        }
+
+                        if (commentsState.hasMore) {
+                            item(key = "load_more") {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 8.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    if (commentsState.isLoadingMore) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(22.dp),
+                                            strokeWidth = 2.dp,
+                                            color = palette.accent,
+                                        )
+                                    } else {
+                                        TextButton(onClick = onLoadMore) {
+                                            Text("加载更多评论", color = palette.accent, fontSize = 13.sp)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CommentItemRow(
+    comment: NeteaseComment,
+    getCachedRemote: (String, Int) -> ImageBitmap?,
+    loadRemote: suspend (String, Int) -> ImageBitmap?,
+) {
+    val palette = LocalGlassPalette.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            CoverArt(
+                songId = null,
+                uri = null,
+                getCachedCover = { _, _ -> null },
+                loadCover = { _, _, _ -> null },
+                remoteUrl = comment.avatarUrl,
+                getCachedRemote = getCachedRemote,
+                loadRemote = loadRemote,
+                modifier = Modifier.size(34.dp),
+                shape = CircleShape,
+                targetPx = 96,
+                iconSize = 16.dp,
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = comment.userName,
+                    color = palette.textPrimary,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = listOf(comment.timeStr, comment.ipLocation)
+                        .filter { it.isNotBlank() }
+                        .joinToString(" · "),
+                    color = palette.textSecondary,
+                    fontSize = 11.sp,
+                )
+            }
+            if (comment.likedCount > 0L) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = formatCommentCount(comment.likedCount),
+                        color = palette.textSecondary,
+                        fontSize = 11.sp,
+                    )
+                    Spacer(modifier = Modifier.width(3.dp))
+                    Icon(
+                        imageVector = Icons.Rounded.ThumbUpOffAlt,
+                        contentDescription = null,
+                        tint = palette.textSecondary,
+                        modifier = Modifier.size(14.dp),
+                    )
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = comment.content,
+            color = palette.textPrimary,
+            fontSize = 14.sp,
+            lineHeight = 20.sp,
+            modifier = Modifier.padding(start = 44.dp),
+        )
+        if (!comment.repliedContent.isNullOrBlank()) {
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = "${comment.repliedUser?.let { "@$it：" }.orEmpty()}${comment.repliedContent}",
+                color = palette.textSecondary,
+                fontSize = 12.sp,
+                lineHeight = 17.sp,
+                modifier = Modifier
+                    .padding(start = 44.dp)
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(palette.surface)
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+            )
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        HorizontalDivider(color = palette.borderBottom.copy(alpha = 0.5f))
+    }
+}
+
+private fun formatCommentCount(count: Long): String = when {
+    count >= 100_000L -> "${count / 10_000}万+"
+    count >= 10_000L -> String.format(java.util.Locale.US, "%.1f万", count / 10_000.0)
+    else -> count.toString()
 }
 
 @Composable

@@ -40,4 +40,14 @@ class LyricsParserTest {
         assertEquals(2, parsed.lines.size)
         assertEquals(-1, LyricsParser.findActiveLineIndex(parsed, 10_000L))
     }
+
+    @Test
+    fun `aligns bilingual translation lines within timestamp tolerance`() {
+        val lrc = "[00:10.00]Hello world\n[00:20.50]Second line"
+        val tlyric = "[00:10.08]你好世界\n[00:20.50]第二行"
+        val parsed = LyricsParser.parse(lrc, tlyric)
+        assertTrue(parsed.isSynced)
+        assertEquals("你好世界", parsed.lines[0].translation)
+        assertEquals("第二行", parsed.lines[1].translation)
+    }
 }

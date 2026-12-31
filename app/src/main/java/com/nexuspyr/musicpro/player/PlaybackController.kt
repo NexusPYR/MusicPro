@@ -80,6 +80,8 @@ class PlaybackController(
     private val _progress = MutableStateFlow(PlaybackProgress())
     val progress: StateFlow<PlaybackProgress> = _progress.asStateFlow()
 
+    var onCloudTrackEnded: (() -> Unit)? = null
+
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             syncFromPlayer()
@@ -92,6 +94,9 @@ class PlaybackController(
 
         override fun onPlaybackStateChanged(playbackState: Int) {
             syncFromPlayer()
+            if (playbackState == Player.STATE_ENDED && _state.value.currentCloudSongId != null) {
+                onCloudTrackEnded?.invoke()
+            }
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -137,6 +142,9 @@ class PlaybackController(
         val c = controller ?: return
         if (songs.isEmpty()) return
         val safeIndex = startIndex.coerceIn(0, songs.lastIndex)
+        if (_state.value.repeatMode == RepeatMode.ALL) {
+            c.repeatMode = Player.REPEAT_MODE_ALL
+        }
         c.setMediaItems(songs.map { it.toMediaItem() }, safeIndex, 0L)
         c.prepare()
         c.play()
@@ -170,6 +178,10 @@ class PlaybackController(
             )
             .build()
         c.setMediaItems(listOf(item), 0, startPositionMs.coerceAtLeast(0L))
+        // Let cloud playlists advance via onCloudTrackEnded unless RepeatMode.ONE is selected
+        if (_state.value.repeatMode != RepeatMode.ONE) {
+            c.repeatMode = Player.REPEAT_MODE_OFF
+        }
         c.prepare()
         c.play()
         syncFromPlayer()

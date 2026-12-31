@@ -14,7 +14,8 @@ import okhttp3.Request
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Coordinates encrypted NetEase session persistence, API requests, and bounded remote artwork caching.
+ * Coordinates encrypted NetEase session persistence, discovery/search/comments/lyrics APIs,
+ * and bounded remote artwork caching.
  */
 class NeteaseRepository(
     private val sessionStore: SecureSessionStore,
@@ -52,6 +53,14 @@ class NeteaseRepository(
         runCatching { client.fetchAccountStatus() }.getOrNull()
     }
 
+    suspend fun loadDailyRecommendSongs(): List<NeteaseTrack> = withContext(Dispatchers.IO) {
+        client.fetchDailyRecommendSongs()
+    }
+
+    suspend fun loadRecommendedPlaylists(): List<NeteasePlaylist> = withContext(Dispatchers.IO) {
+        client.fetchRecommendedPlaylists()
+    }
+
     suspend fun loadUserPlaylists(userId: Long): List<NeteasePlaylist> = withContext(Dispatchers.IO) {
         client.fetchUserPlaylists(userId)
     }
@@ -64,6 +73,14 @@ class NeteaseRepository(
         client.searchSongs(keywords)
     }
 
+    suspend fun searchPlaylists(keywords: String): List<NeteasePlaylist> = withContext(Dispatchers.IO) {
+        client.searchPlaylists(keywords)
+    }
+
+    suspend fun loadHotSearch(): List<HotSearchWord> = withContext(Dispatchers.IO) {
+        client.fetchHotSearch()
+    }
+
     suspend fun resolveStream(
         songId: Long,
         quality: NeteaseAudioQuality = NeteaseAudioQuality.EXHIGH,
@@ -72,7 +89,21 @@ class NeteaseRepository(
     }
 
     suspend fun loadCloudLyrics(songId: Long): ParsedLyrics = withContext(Dispatchers.IO) {
-        LyricsParser.parse(client.fetchLyrics(songId))
+        val raw = client.fetchLyricsWithTranslation(songId)
+        LyricsParser.parse(raw.lrc, raw.tlyric)
+    }
+
+    suspend fun loadSongComments(songId: Long, limit: Int = 25, offset: Int = 0): NeteaseCommentsPage =
+        withContext(Dispatchers.IO) {
+            client.fetchSongComments(songId, limit = limit, offset = offset)
+        }
+
+    suspend fun loadLikedSongIds(userId: Long): Set<Long> = withContext(Dispatchers.IO) {
+        client.fetchLikedSongIds(userId)
+    }
+
+    suspend fun setSongLike(songId: Long, like: Boolean): Boolean = withContext(Dispatchers.IO) {
+        client.setSongLike(songId, like)
     }
 
     suspend fun logout() = withContext(Dispatchers.IO) {
@@ -92,7 +123,6 @@ class NeteaseRepository(
         remoteImageCache.get(cacheKey)?.let { return it }
         if (cacheKey in failedImageUrls) return null
 
-        // NetEase CDN supports `?param=WxH` server-side resizing to save bandwidth & decode CPU
         val sizedUrl = if (url.contains("music.126.net") && !url.contains("param=")) {
             val sep = if ('?' in url) '&' else '?'
             "$url${sep}param=${targetPx}y${targetPx}"

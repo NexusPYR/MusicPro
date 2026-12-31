@@ -48,6 +48,7 @@ import com.nexuspyr.musicpro.data.model.ThemeMode
 import com.nexuspyr.musicpro.ui.glass.AgslAmbientBackdrop
 import com.nexuspyr.musicpro.ui.glass.blurSubtreeWhen
 import com.nexuspyr.musicpro.ui.screen.AudioQualitySheet
+import com.nexuspyr.musicpro.ui.screen.CommentsOverlaySheet
 import com.nexuspyr.musicpro.ui.screen.ConfirmBatchDeleteDialog
 import com.nexuspyr.musicpro.ui.screen.FullPlayerScreen
 import com.nexuspyr.musicpro.ui.screen.HomeTab
@@ -208,6 +209,7 @@ private fun MusicProRoot(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val cloudState by viewModel.cloudState.collectAsStateWithLifecycle()
+    val commentsState by viewModel.commentsState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
 
     var activeTab by remember { mutableStateOf(HomeTab.LOCAL) }
@@ -215,6 +217,7 @@ private fun MusicProRoot(
     var showQueueSheet by remember { mutableStateOf(false) }
     var showSettingsSheet by remember { mutableStateOf(false) }
     var showQualitySheet by remember { mutableStateOf(false) }
+    var showCommentsSheet by remember { mutableStateOf(false) }
     var optionTargetSong by remember { mutableStateOf<Song?>(null) }
     var detailTargetSong by remember { mutableStateOf<Song?>(null) }
     var showBatchDeleteConfirm by remember { mutableStateOf(false) }
@@ -226,18 +229,20 @@ private fun MusicProRoot(
     }
 
     BackHandler(
-        enabled = showQualitySheet ||
+        enabled = showCommentsSheet ||
+            showQualitySheet ||
             showSettingsSheet ||
             showFullPlayer ||
-            (activeTab == HomeTab.CLOUD && cloudState.selectedPlaylist != null) ||
+            (activeTab == HomeTab.CLOUD && cloudState.selectedCollectionTitle != null) ||
             state.isMultiSelectMode ||
             state.isSearchExpanded,
     ) {
         when {
+            showCommentsSheet -> showCommentsSheet = false
             showQualitySheet -> showQualitySheet = false
             showSettingsSheet -> showSettingsSheet = false
             showFullPlayer -> showFullPlayer = false
-            activeTab == HomeTab.CLOUD && cloudState.selectedPlaylist != null -> viewModel.closeCloudPlaylist()
+            activeTab == HomeTab.CLOUD && cloudState.selectedCollectionTitle != null -> viewModel.closeCloudCollection()
             state.isMultiSelectMode -> viewModel.exitMultiSelect()
             state.isSearchExpanded -> viewModel.toggleSearchExpanded(false)
         }
@@ -283,17 +288,20 @@ private fun MusicProRoot(
             onToggleSongFavorite = { viewModel.toggleFavorite(it) },
             onMiniPlayerClick = { showFullPlayer = true },
             onTogglePlayPause = { viewModel.togglePlayPause() },
-            onSkipNext = { viewModel.playbackController.skipNext() },
+            onSkipNext = { viewModel.skipNextTrack() },
             onOpenQueue = { showQueueSheet = true },
             onCloudLoginClick = onLaunchNeteaseLogin,
             onCloudRefreshClick = { viewModel.restoreNeteaseSession() },
             onCloudLogoutClick = { viewModel.logoutNetease() },
             onOpenQualitySheet = { showQualitySheet = true },
+            onOpenDailyRecommend = { viewModel.openDailyRecommend() },
             onCloudSearchQueryChange = { viewModel.updateCloudSearchQuery(it) },
+            onCloudSearchTabChange = { viewModel.setCloudSearchTab(it) },
             onCloudSearchSubmit = { viewModel.executeCloudSearch() },
+            onHotWordClick = { viewModel.searchWithHotWord(it) },
             onOpenCloudPlaylist = { viewModel.openCloudPlaylist(it) },
-            onCloseCloudPlaylist = { viewModel.closeCloudPlaylist() },
-            onPlayCloudTrack = { viewModel.playCloudTrack(it) },
+            onCloseCloudCollection = { viewModel.closeCloudCollection() },
+            onPlayCloudTrack = { track, list -> viewModel.playCloudTrack(track, list) },
             modifier = Modifier.blurSubtreeWhen(active = showFullPlayer),
         )
 
@@ -302,10 +310,16 @@ private fun MusicProRoot(
             enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
             exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
         ) {
+            val isCurrentLiked = if (state.playback.currentCloudSongId != null) {
+                state.playback.currentCloudSongId in cloudState.likedIds
+            } else {
+                state.currentSong?.isFavorite == true
+            }
             FullPlayerScreen(
                 playback = state.playback,
                 progressFlow = viewModel.playbackProgress,
                 currentSong = state.currentSong,
+                isCurrentLiked = isCurrentLiked,
                 getCachedLocalCover = viewModel::getCachedLocalCover,
                 loadLocalCover = viewModel::loadLocalCover,
                 getCachedRemoteCover = viewModel::getCachedRemoteCover,
@@ -313,11 +327,15 @@ private fun MusicProRoot(
                 loadLyrics = viewModel::loadCurrentLyrics,
                 onDismiss = { showFullPlayer = false },
                 onTogglePlayPause = { viewModel.togglePlayPause() },
-                onSkipPrevious = { viewModel.playbackController.skipPrevious() },
-                onSkipNext = { viewModel.playbackController.skipNext() },
+                onSkipPrevious = { viewModel.skipPreviousTrack() },
+                onSkipNext = { viewModel.skipNextTrack() },
                 onSeekTo = { viewModel.playbackController.seekTo(it) },
                 onCycleRepeatMode = { viewModel.playbackController.cycleRepeatMode() },
-                onToggleFavorite = { state.currentSong?.let(viewModel::toggleFavorite) },
+                onToggleFavorite = { viewModel.toggleCurrentTrackFavorite() },
+                onOpenComments = {
+                    showCommentsSheet = true
+                    viewModel.openCommentsForCurrentTrack()
+                },
                 onOpenQueue = { showQueueSheet = true },
                 onOpenQualitySheet = { showQualitySheet = true },
             )
@@ -367,6 +385,24 @@ private fun MusicProRoot(
                 selectedQuality = state.settings.neteaseQuality,
                 onSelectQuality = { viewModel.setNeteaseQuality(it) },
                 onDismiss = { showQualitySheet = false },
+                cardModifier = Modifier.animateEnterExit(
+                    enter = slideInVertically(tween(260)) { it },
+                    exit = slideOutVertically(tween(200)) { it },
+                ),
+            )
+        }
+
+        AnimatedVisibility(
+            visible = showCommentsSheet,
+            enter = fadeIn(tween(200)),
+            exit = fadeOut(tween(180)),
+        ) {
+            CommentsOverlaySheet(
+                commentsState = commentsState,
+                getCachedRemote = viewModel::getCachedRemoteCover,
+                loadRemote = viewModel::loadRemoteCover,
+                onLoadMore = { viewModel.loadMoreComments() },
+                onDismiss = { showCommentsSheet = false },
                 cardModifier = Modifier.animateEnterExit(
                     enter = slideInVertically(tween(260)) { it },
                     exit = slideOutVertically(tween(200)) { it },

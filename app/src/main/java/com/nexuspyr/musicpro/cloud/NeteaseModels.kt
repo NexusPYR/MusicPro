@@ -27,6 +27,11 @@ enum class NeteaseAudioQuality(
     }
 }
 
+enum class CloudSearchTab(val label: String, val apiType: Int) {
+    SONGS("单曲", 1),
+    PLAYLISTS("歌单", 1000),
+}
+
 @Immutable
 data class NeteaseAccount(
     val userId: Long,
@@ -44,6 +49,7 @@ data class NeteasePlaylist(
     val coverUrl: String,
     val trackCount: Int,
     val creatorName: String,
+    val playCount: Long = 0L,
 )
 
 @Immutable
@@ -78,5 +84,38 @@ data class NeteaseStreamInfo(
                 .joinToString(" · ")
         }
 }
+
+@Immutable
+data class NeteaseLyricsRaw(
+    val lrc: String?,
+    val tlyric: String?,
+)
+
+@Immutable
+data class NeteaseComment(
+    val commentId: Long,
+    val userName: String,
+    val avatarUrl: String,
+    val content: String,
+    val timeStr: String,
+    val likedCount: Long,
+    val ipLocation: String = "",
+    val repliedUser: String? = null,
+    val repliedContent: String? = null,
+)
+
+@Immutable
+data class NeteaseCommentsPage(
+    val totalCount: Long,
+    val hotComments: List<NeteaseComment>,
+    val latestComments: List<NeteaseComment>,
+    val hasMore: Boolean,
+)
+
+@Immutable
+data class HotSearchWord(
+    val word: String,
+    val content: String = "",
+)
 
 class NeteaseApiException(val code: Int, message: String) : java.io.IOException(message)

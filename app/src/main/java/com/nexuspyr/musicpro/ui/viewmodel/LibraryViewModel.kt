@@ -6,12 +6,16 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.nexuspyr.musicpro.cloud.CloudSearchTab
+import com.nexuspyr.musicpro.cloud.HotSearchWord
 import com.nexuspyr.musicpro.cloud.NeteaseAccount
 import com.nexuspyr.musicpro.cloud.NeteaseAudioQuality
+import com.nexuspyr.musicpro.cloud.NeteaseComment
 import com.nexuspyr.musicpro.cloud.NeteasePlaylist
 import com.nexuspyr.musicpro.cloud.NeteaseRepository
 import com.nexuspyr.musicpro.cloud.NeteaseTrack
 import com.nexuspyr.musicpro.data.model.AppSettings
+import com.nexuspyr.musicpro.data.model.RepeatMode
 import com.nexuspyr.musicpro.data.model.ScanSummary
 import com.nexuspyr.musicpro.data.model.Song
 import com.nexuspyr.musicpro.data.model.ThemeMode
@@ -20,6 +24,7 @@ import com.nexuspyr.musicpro.player.PlaybackController
 import com.nexuspyr.musicpro.player.PlaybackProgress
 import com.nexuspyr.musicpro.player.PlaybackUiState
 import com.nexuspyr.musicpro.util.ParsedLyrics
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -31,6 +36,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlin.random.Random
 
 @Immutable
 data class LibraryUiState(
@@ -53,13 +59,33 @@ data class LibraryUiState(
 @Immutable
 data class CloudUiState(
     val account: NeteaseAccount? = null,
-    val playlists: List<NeteasePlaylist> = emptyList(),
-    val selectedPlaylist: NeteasePlaylist? = null,
-    val playlistTracks: List<NeteaseTrack> = emptyList(),
+    val likedIds: Set<Long> = emptySet(),
+    val dailyRecommend: List<NeteaseTrack> = emptyList(),
+    val recommendedPlaylists: List<NeteasePlaylist> = emptyList(),
+    val userPlaylists: List<NeteasePlaylist> = emptyList(),
+    val hotSearch: List<HotSearchWord> = emptyList(),
+    val selectedCollectionTitle: String? = null,
+    val selectedCollectionSubtitle: String = "",
+    val selectedCollectionTracks: List<NeteaseTrack> = emptyList(),
     val searchQuery: String = "",
-    val searchResults: List<NeteaseTrack> = emptyList(),
+    val searchTab: CloudSearchTab = CloudSearchTab.SONGS,
+    val searchSongs: List<NeteaseTrack> = emptyList(),
+    val searchPlaylists: List<NeteasePlaylist> = emptyList(),
+    val hasSearched: Boolean = false,
     val isLoading: Boolean = false,
     val resolvingTrackId: Long? = null,
+)
+
+@Immutable
+data class CommentsUiState(
+    val songId: Long? = null,
+    val songTitle: String = "",
+    val totalCount: Long = 0L,
+    val hotComments: List<NeteaseComment> = emptyList(),
+    val latestComments: List<NeteaseComment> = emptyList(),
+    val isLoading: Boolean = false,
+    val isLoadingMore: Boolean = false,
+    val hasMore: Boolean = false,
 )
 
 private data class FilterControls(
@@ -81,10 +107,16 @@ class LibraryViewModel(
 
     private val controls = MutableStateFlow(FilterControls())
 
+    // Cloud playback queue managed in ViewModel so next/prev/auto-advance work seamlessly across cloud lists
+    private var cloudQueue: List<NeteaseTrack> = emptyList()
+    private var cloudQueueIndex: Int = -1
     private var lastPlayedCloudTrack: NeteaseTrack? = null
 
     private val _cloudState = MutableStateFlow(CloudUiState())
     val cloudState: StateFlow<CloudUiState> = _cloudState.asStateFlow()
+
+    private val _commentsState = MutableStateFlow(CommentsUiState())
+    val commentsState: StateFlow<CommentsUiState> = _commentsState.asStateFlow()
 
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val messages: SharedFlow<String> = _messages.asSharedFlow()
@@ -129,9 +161,18 @@ class LibraryViewModel(
     )
 
     init {
+        playbackController.onCloudTrackEnded = {
+            skipNextTrack()
+        }
+        loadPublicDiscovery()
         if (neteaseRepository.hasSavedSession()) {
             restoreNeteaseSession()
         }
+    }
+
+    override fun onCleared() {
+        playbackController.onCloudTrackEnded = null
+        super.onCleared()
     }
 
     // ================= LOCAL LIBRARY =================
@@ -177,6 +218,8 @@ class LibraryViewModel(
     }
 
     fun playSong(song: Song) {
+        cloudQueue = emptyList()
+        cloudQueueIndex = -1
         val list = uiState.value.visibleSongs
         val idx = list.indexOfFirst { it.id == song.id }
         if (idx >= 0) {
@@ -189,10 +232,36 @@ class LibraryViewModel(
     fun togglePlayPause() {
         val songs = uiState.value.visibleSongs.ifEmpty { uiState.value.allSongs }
         if (uiState.value.playback.queue.isEmpty() && songs.isEmpty()) {
-            _messages.tryEmit("曲库为空，请先点击扫描本地音乐")
+            _messages.tryEmit("曲库为空，请先扫描本地音乐或在网易云页搜索播放")
             return
         }
         playbackController.togglePlayPause(songs)
+    }
+
+    fun skipNextTrack() {
+        val playback = uiState.value.playback
+        if (playback.currentCloudSongId != null && cloudQueue.size > 1) {
+            val nextIdx = if (playback.repeatMode == RepeatMode.SHUFFLE) {
+                Random.nextInt(cloudQueue.size)
+            } else {
+                (cloudQueueIndex + 1) % cloudQueue.size
+            }
+            cloudQueueIndex = nextIdx
+            playCloudTrackFromQueue(cloudQueue[nextIdx])
+        } else {
+            playbackController.skipNext()
+        }
+    }
+
+    fun skipPreviousTrack() {
+        val playback = uiState.value.playback
+        if (playback.currentCloudSongId != null && cloudQueue.size > 1) {
+            val prevIdx = if (cloudQueueIndex - 1 < 0) cloudQueue.lastIndex else cloudQueueIndex - 1
+            cloudQueueIndex = prevIdx
+            playCloudTrackFromQueue(cloudQueue[prevIdx])
+        } else {
+            playbackController.skipPrevious()
+        }
     }
 
     fun addSongToQueue(song: Song) {
@@ -204,6 +273,34 @@ class LibraryViewModel(
         viewModelScope.launch {
             repository.toggleFavorite(song)
             _messages.tryEmit(if (!song.isFavorite) "已收藏《${song.title}》" else "已取消收藏")
+        }
+    }
+
+    fun toggleCurrentTrackFavorite() {
+        val playback = uiState.value.playback
+        val cloudId = playback.currentCloudSongId
+        if (cloudId != null) {
+            if (_cloudState.value.account == null) {
+                _messages.tryEmit("请先登录网易云账号后再同步红心收藏")
+                return
+            }
+            val currentlyLiked = cloudId in _cloudState.value.likedIds
+            val targetLike = !currentlyLiked
+            viewModelScope.launch {
+                val ok = neteaseRepository.setSongLike(cloudId, targetLike)
+                if (ok) {
+                    _cloudState.update { st ->
+                        val next = st.likedIds.toMutableSet()
+                        if (targetLike) next.add(cloudId) else next.remove(cloudId)
+                        st.copy(likedIds = next)
+                    }
+                    _messages.tryEmit(if (targetLike) "已同步红心到网易云" else "已取消网易云红心")
+                } else {
+                    _messages.tryEmit("同步红心失败，请稍后重试")
+                }
+            }
+        } else {
+            uiState.value.currentSong?.let(::toggleFavorite)
         }
     }
 
@@ -323,7 +420,20 @@ class LibraryViewModel(
         }
     }
 
-    // ================= NETEASE CLOUD MUSIC =================
+    // ================= NETEASE CLOUD DISCOVERY, SEARCH & COMMENTS =================
+
+    private fun loadPublicDiscovery() {
+        viewModelScope.launch {
+            val recJob = async { runCatching { neteaseRepository.loadRecommendedPlaylists() }.getOrDefault(emptyList()) }
+            val hotJob = async { runCatching { neteaseRepository.loadHotSearch() }.getOrDefault(emptyList()) }
+            _cloudState.update {
+                it.copy(
+                    recommendedPlaylists = recJob.await(),
+                    hotSearch = hotJob.await(),
+                )
+            }
+        }
+    }
 
     fun onNeteaseCookieCaptured(rawCookie: String) {
         viewModelScope.launch {
@@ -332,7 +442,7 @@ class LibraryViewModel(
             if (account != null) {
                 _cloudState.update { it.copy(account = account) }
                 _messages.tryEmit("网易云登录成功：${account.nickname}")
-                loadPlaylistsForAccount(account)
+                loadAuthenticatedHome(account)
             } else {
                 _cloudState.update { it.copy(isLoading = false) }
                 _messages.tryEmit("登录校验失败，请重试")
@@ -346,36 +456,98 @@ class LibraryViewModel(
             val account = neteaseRepository.restoreAccount()
             if (account != null) {
                 _cloudState.update { it.copy(account = account) }
-                loadPlaylistsForAccount(account)
+                loadAuthenticatedHome(account)
             } else {
-                _cloudState.update { it.copy(isLoading = false, account = null, playlists = emptyList()) }
+                _cloudState.update {
+                    it.copy(
+                        isLoading = false,
+                        account = null,
+                        dailyRecommend = emptyList(),
+                        userPlaylists = emptyList(),
+                        likedIds = emptySet(),
+                    )
+                }
+            }
+            if (_cloudState.value.recommendedPlaylists.isEmpty()) {
+                loadPublicDiscovery()
             }
         }
     }
 
-    private suspend fun loadPlaylistsForAccount(account: NeteaseAccount) {
-        runCatching { neteaseRepository.loadUserPlaylists(account.userId) }
-            .onSuccess { list ->
-                _cloudState.update { it.copy(playlists = list, isLoading = false) }
+    private suspend fun loadAuthenticatedHome(account: NeteaseAccount) {
+        viewModelScope.launch {
+            val playlistsJob = async { runCatching { neteaseRepository.loadUserPlaylists(account.userId) }.getOrDefault(emptyList()) }
+            val dailyJob = async { runCatching { neteaseRepository.loadDailyRecommendSongs() }.getOrDefault(emptyList()) }
+            val likesJob = async { runCatching { neteaseRepository.loadLikedSongIds(account.userId) }.getOrDefault(emptySet()) }
+            val recJob = async {
+                if (_cloudState.value.recommendedPlaylists.isEmpty()) {
+                    runCatching { neteaseRepository.loadRecommendedPlaylists() }.getOrDefault(emptyList())
+                } else {
+                    _cloudState.value.recommendedPlaylists
+                }
             }
-            .onFailure { err ->
-                _cloudState.update { it.copy(isLoading = false) }
-                _messages.tryEmit("歌单加载失败：${err.localizedMessage ?: "网络异常"}")
+            _cloudState.update {
+                it.copy(
+                    userPlaylists = playlistsJob.await(),
+                    dailyRecommend = dailyJob.await(),
+                    likedIds = likesJob.await(),
+                    recommendedPlaylists = recJob.await(),
+                    isLoading = false,
+                )
             }
+        }
+    }
+
+    fun openDailyRecommend() {
+        val tracks = _cloudState.value.dailyRecommend
+        if (tracks.isEmpty()) {
+            if (_cloudState.value.account == null) {
+                _messages.tryEmit("请先登录网易云账号查看每日推荐")
+            } else {
+                viewModelScope.launch {
+                    _cloudState.update { it.copy(isLoading = true) }
+                    val fresh = runCatching { neteaseRepository.loadDailyRecommendSongs() }.getOrDefault(emptyList())
+                    _cloudState.update {
+                        it.copy(
+                            dailyRecommend = fresh,
+                            selectedCollectionTitle = "每日推荐",
+                            selectedCollectionSubtitle = "根据你的听歌口味每日更新 · ${fresh.size} 首",
+                            selectedCollectionTracks = fresh,
+                            isLoading = false,
+                        )
+                    }
+                }
+            }
+            return
+        }
+        _cloudState.update {
+            it.copy(
+                selectedCollectionTitle = "每日推荐",
+                selectedCollectionSubtitle = "根据你的听歌口味每日更新 · ${tracks.size} 首",
+                selectedCollectionTracks = tracks,
+            )
+        }
     }
 
     fun openCloudPlaylist(playlist: NeteasePlaylist) {
         viewModelScope.launch {
             _cloudState.update {
                 it.copy(
-                    selectedPlaylist = playlist,
-                    playlistTracks = emptyList(),
+                    selectedCollectionTitle = playlist.name,
+                    selectedCollectionSubtitle = "${playlist.creatorName.ifBlank { "网易云歌单" }} · ${playlist.trackCount} 首",
+                    selectedCollectionTracks = emptyList(),
                     isLoading = true,
                 )
             }
             runCatching { neteaseRepository.loadPlaylistTracks(playlist.id) }
                 .onSuccess { tracks ->
-                    _cloudState.update { it.copy(playlistTracks = tracks, isLoading = false) }
+                    _cloudState.update {
+                        it.copy(
+                            selectedCollectionTracks = tracks,
+                            selectedCollectionSubtitle = "${playlist.creatorName.ifBlank { "网易云歌单" }} · ${tracks.size} 首",
+                            isLoading = false,
+                        )
+                    }
                 }
                 .onFailure { err ->
                     _cloudState.update { it.copy(isLoading = false) }
@@ -384,36 +556,84 @@ class LibraryViewModel(
         }
     }
 
-    fun closeCloudPlaylist() {
-        _cloudState.update { it.copy(selectedPlaylist = null, playlistTracks = emptyList()) }
+    fun closeCloudCollection() {
+        _cloudState.update {
+            it.copy(
+                selectedCollectionTitle = null,
+                selectedCollectionSubtitle = "",
+                selectedCollectionTracks = emptyList(),
+            )
+        }
     }
 
     fun updateCloudSearchQuery(query: String) {
-        _cloudState.update { it.copy(searchQuery = query) }
-        if (query.isBlank()) {
-            _cloudState.update { it.copy(searchResults = emptyList()) }
+        _cloudState.update {
+            if (query.isBlank()) {
+                it.copy(
+                    searchQuery = "",
+                    searchSongs = emptyList(),
+                    searchPlaylists = emptyList(),
+                    hasSearched = false,
+                )
+            } else {
+                it.copy(searchQuery = query)
+            }
         }
+    }
+
+    fun setCloudSearchTab(tab: CloudSearchTab) {
+        _cloudState.update { it.copy(searchTab = tab) }
+        if (_cloudState.value.searchQuery.isNotBlank()) {
+            executeCloudSearch()
+        }
+    }
+
+    fun searchWithHotWord(word: String) {
+        _cloudState.update { it.copy(searchQuery = word) }
+        executeCloudSearch()
     }
 
     fun executeCloudSearch() {
         val q = _cloudState.value.searchQuery.trim()
         if (q.isEmpty()) return
+        val tab = _cloudState.value.searchTab
         viewModelScope.launch {
-            _cloudState.update { it.copy(isLoading = true) }
-            runCatching { neteaseRepository.searchTracks(q) }
-                .onSuccess { results ->
-                    _cloudState.update { it.copy(searchResults = results, isLoading = false) }
-                    if (results.isEmpty()) _messages.tryEmit("未找到相关云端曲目")
+            _cloudState.update { it.copy(isLoading = true, hasSearched = true) }
+            when (tab) {
+                CloudSearchTab.SONGS -> {
+                    runCatching { neteaseRepository.searchTracks(q) }
+                        .onSuccess { songs ->
+                            _cloudState.update { it.copy(searchSongs = songs, isLoading = false) }
+                            if (songs.isEmpty()) _messages.tryEmit("未找到相关单曲")
+                        }
+                        .onFailure { err ->
+                            _cloudState.update { it.copy(isLoading = false) }
+                            _messages.tryEmit("联网搜歌失败：${err.localizedMessage ?: "网络异常"}")
+                        }
                 }
-                .onFailure { err ->
-                    _cloudState.update { it.copy(isLoading = false) }
-                    _messages.tryEmit("云端搜索失败：${err.localizedMessage ?: "网络异常"}")
+                CloudSearchTab.PLAYLISTS -> {
+                    runCatching { neteaseRepository.searchPlaylists(q) }
+                        .onSuccess { playlists ->
+                            _cloudState.update { it.copy(searchPlaylists = playlists, isLoading = false) }
+                            if (playlists.isEmpty()) _messages.tryEmit("未找到相关歌单")
+                        }
+                        .onFailure { err ->
+                            _cloudState.update { it.copy(isLoading = false) }
+                            _messages.tryEmit("联网搜歌单失败：${err.localizedMessage ?: "网络异常"}")
+                        }
                 }
+            }
         }
     }
 
-    fun playCloudTrack(track: NeteaseTrack) {
+    fun playCloudTrack(track: NeteaseTrack, contextList: List<NeteaseTrack> = listOf(track)) {
         if (_cloudState.value.resolvingTrackId != null) return
+        cloudQueue = contextList.ifEmpty { listOf(track) }
+        cloudQueueIndex = cloudQueue.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
+        playCloudTrackFromQueue(track)
+    }
+
+    private fun playCloudTrackFromQueue(track: NeteaseTrack) {
         val selectedQuality = uiState.value.settings.neteaseQuality
         viewModelScope.launch {
             playCloudTrackInternal(track, selectedQuality, startPositionMs = 0L)
@@ -453,15 +673,86 @@ class LibraryViewModel(
             }
     }
 
+    fun openCommentsForCurrentTrack() {
+        val playback = uiState.value.playback
+        val title = playback.currentTitle
+        val directCloudId = playback.currentCloudSongId
+
+        viewModelScope.launch {
+            _commentsState.value = CommentsUiState(
+                songId = directCloudId,
+                songTitle = title,
+                isLoading = true,
+            )
+            val resolvedId = directCloudId ?: matchNeteaseSongId(
+                title = title,
+                artist = playback.currentArtist,
+            )
+            if (resolvedId == null) {
+                _commentsState.update { it.copy(isLoading = false) }
+                _messages.tryEmit("未在网易云匹配到该曲目的评论")
+                return@launch
+            }
+            runCatching { neteaseRepository.loadSongComments(resolvedId, limit = 25, offset = 0) }
+                .onSuccess { page ->
+                    _commentsState.value = CommentsUiState(
+                        songId = resolvedId,
+                        songTitle = title,
+                        totalCount = page.totalCount,
+                        hotComments = page.hotComments,
+                        latestComments = page.latestComments,
+                        isLoading = false,
+                        hasMore = page.hasMore,
+                    )
+                }
+                .onFailure { err ->
+                    _commentsState.update { it.copy(isLoading = false) }
+                    _messages.tryEmit("评论加载失败：${err.localizedMessage ?: "网络异常"}")
+                }
+        }
+    }
+
+    fun loadMoreComments() {
+        val st = _commentsState.value
+        val sid = st.songId ?: return
+        if (st.isLoading || st.isLoadingMore || !st.hasMore) return
+        val nextOffset = st.latestComments.size
+        viewModelScope.launch {
+            _commentsState.update { it.copy(isLoadingMore = true) }
+            runCatching { neteaseRepository.loadSongComments(sid, limit = 25, offset = nextOffset) }
+                .onSuccess { page ->
+                    _commentsState.update { cur ->
+                        cur.copy(
+                            latestComments = cur.latestComments + page.latestComments,
+                            hasMore = page.hasMore,
+                            isLoadingMore = false,
+                        )
+                    }
+                }
+                .onFailure {
+                    _commentsState.update { it.copy(isLoadingMore = false) }
+                }
+        }
+    }
+
     fun logoutNetease() {
         viewModelScope.launch {
             neteaseRepository.logout()
-            _cloudState.value = CloudUiState()
+            _cloudState.update {
+                it.copy(
+                    account = null,
+                    likedIds = emptySet(),
+                    dailyRecommend = emptyList(),
+                    userPlaylists = emptyList(),
+                    selectedCollectionTitle = null,
+                    selectedCollectionTracks = emptyList(),
+                )
+            }
             _messages.tryEmit("已退出网易云账号并清除加密凭证")
         }
     }
 
-    // ================= ARTWORK & LYRICS =================
+    // ================= ARTWORK & NETEASE-POWERED LYRICS =================
 
     fun emitMessage(msg: String) {
         _messages.tryEmit(msg)
@@ -479,10 +770,36 @@ class LibraryViewModel(
     suspend fun loadRemoteCover(url: String, targetPx: Int = 256): ImageBitmap? =
         neteaseRepository.loadRemoteImage(url, targetPx)
 
-    suspend fun loadCurrentLyrics(localSong: Song?, cloudSongId: Long?): ParsedLyrics = when {
-        cloudSongId != null -> neteaseRepository.loadCloudLyrics(cloudSongId)
-        localSong != null -> repository.loadLyrics(localSong)
-        else -> ParsedLyrics(emptyList(), false)
+    /**
+     * Loads bilingual synced lyrics directly from NetEase Cloud Music.
+     * For local tracks without a sidecar `.lrc`, automatically matches the track on NetEase.
+     */
+    suspend fun loadCurrentLyrics(localSong: Song?, cloudSongId: Long?): ParsedLyrics {
+        if (cloudSongId != null) {
+            return runCatching { neteaseRepository.loadCloudLyrics(cloudSongId) }
+                .getOrDefault(ParsedLyrics(emptyList(), false))
+        }
+        if (localSong != null) {
+            val localLyrics = repository.loadLyrics(localSong)
+            if (localLyrics.lines.isNotEmpty()) return localLyrics
+            val matchedId = matchNeteaseSongId(localSong.title, localSong.artist)
+            if (matchedId != null) {
+                return runCatching { neteaseRepository.loadCloudLyrics(matchedId) }
+                    .getOrDefault(ParsedLyrics(emptyList(), false))
+            }
+        }
+        return ParsedLyrics(emptyList(), false)
+    }
+
+    private suspend fun matchNeteaseSongId(title: String, artist: String): Long? {
+        val cleanTitle = title.trim()
+        if (cleanTitle.isBlank() || cleanTitle == "准备播放" || cleanTitle == "未知歌曲") return null
+        val cleanArtist = artist.takeIf { it.isNotBlank() && it != "未知艺术家" && !it.startsWith("点击曲库") }.orEmpty()
+        val query = if (cleanArtist.isNotBlank()) "$cleanTitle $cleanArtist" else cleanTitle
+        return runCatching {
+            neteaseRepository.searchTracks(query).firstOrNull()?.id
+                ?: if (cleanArtist.isNotBlank()) neteaseRepository.searchTracks(cleanTitle).firstOrNull()?.id else null
+        }.getOrNull()
     }
 
     class Factory(
