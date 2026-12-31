@@ -94,8 +94,8 @@ import kotlinx.coroutines.flow.StateFlow
 import ui.feice.mochi.effect.content.mochiBounce
 import ui.feice.mochi.effect.elastic.mochiPressDeform
 import ui.feice.mochi.effect.glass.LocalMochiBackdrop
+import ui.feice.mochi.effect.glass.MochiBackdrop
 import ui.feice.mochi.effect.glass.mochiBackdropSource
-import ui.feice.mochi.effect.glass.rememberMochiBackdrop
 import ui.feice.mochi.effect.overscroll.MochiScrollDefaults
 import ui.feice.mochi.shape.MochiCapsule
 import ui.feice.mochi.shape.MochiRoundedRectangle
@@ -108,6 +108,7 @@ enum class HomeTab(val label: String) {
 
 @Composable
 fun LibraryScreen(
+    contentBackdrop: MochiBackdrop,
     activeTab: HomeTab,
     onTabChange: (HomeTab) -> Unit,
     state: LibraryUiState,
@@ -151,7 +152,6 @@ fun LibraryScreen(
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalGlassPalette.current
-    val contentBackdrop = rememberMochiBackdrop(background = palette.bgBottom)
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val showTabs = !state.isMultiSelectMode && !state.isSearchExpanded

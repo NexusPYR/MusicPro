@@ -69,7 +69,6 @@ import com.nexuspyr.musicpro.ui.theme.rememberThemeRevealController
 import com.nexuspyr.musicpro.ui.theme.resolvesToDark
 import com.nexuspyr.musicpro.ui.viewmodel.LibraryViewModel
 import ui.feice.mochi.effect.glass.LocalMochiBackdrop
-import ui.feice.mochi.effect.glass.mochiBackdropSource
 import ui.feice.mochi.effect.glass.rememberMochiBackdrop
 
 class MainActivity : ComponentActivity() {
@@ -296,10 +295,12 @@ private fun MusicProRoot(
     }
 
     val palette = LocalGlassPalette.current
-    val sceneBackdrop = rememberMochiBackdrop(background = palette.bgBottom)
+    // Single non-nested backdrop source shared by all floating Liquid Glass bars & overlay sheets
+    val sharedBackdrop = rememberMochiBackdrop(background = palette.bgBottom)
 
     Box(modifier = Modifier.fillMaxSize()) {
         LibraryScreen(
+            contentBackdrop = sharedBackdrop,
             activeTab = activeTab,
             onTabChange = { activeTab = it },
             state = state,
@@ -346,9 +347,7 @@ private fun MusicProRoot(
             onOpenCloudPlaylist = { viewModel.openCloudPlaylist(it) },
             onCloseCloudCollection = { viewModel.closeCloudCollection() },
             onPlayCloudTrack = { track, list -> viewModel.playCloudTrack(track, list) },
-            modifier = Modifier
-                .mochiBackdropSource(sceneBackdrop)
-                .blurSubtreeWhen(active = showFullPlayer),
+            modifier = Modifier.blurSubtreeWhen(active = showFullPlayer),
         )
 
         AnimatedVisibility(
@@ -387,8 +386,8 @@ private fun MusicProRoot(
             )
         }
 
-        // Overlay sheets sit outside sceneBackdrop so their Mochi Thick Liquid Glass refracts the scene cleanly
-        CompositionLocalProvider(LocalMochiBackdrop provides sceneBackdrop) {
+        // Overlay sheets sit outside the backdrop source and sample sharedBackdrop with Thick Liquid Glass
+        CompositionLocalProvider(LocalMochiBackdrop provides sharedBackdrop) {
             AnimatedVisibility(
                 visible = showSettingsSheet,
                 enter = fadeIn(tween(200)),

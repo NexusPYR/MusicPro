@@ -92,8 +92,8 @@ fun AgslAmbientBackdrop(
 
 /**
  * Real iOS 26 / Mochi Compose optical Liquid Glass surface when a sibling [LocalMochiBackdrop]
- * is active (Android 13+ AGSL refraction, 13-tap blur pyramid, G2 continuous corners, press halo),
- * with a crisp translucent G2 fallback when rendered inside a backdrop source.
+ * is active. Places [MochiGlassSurface] as a `matchParentSize()` background sibling behind
+ * [content] so wrap-content bars & sheets always measure to their exact natural height.
  */
 @Composable
 fun GlassSurface(
@@ -109,15 +109,19 @@ fun GlassSurface(
 ) {
     val backdrop = LocalMochiBackdrop.current
     if (useLiveLiquidGlass && backdrop != null) {
-        MochiGlassSurface(
+        Box(
             modifier = modifier,
-            material = material,
-            backdrop = backdrop,
-            cornerRadius = cornerRadius,
-            interactionSource = interactionSource,
             contentAlignment = contentAlignment,
-            content = content,
-        )
+        ) {
+            MochiGlassSurface(
+                modifier = Modifier.matchParentSize(),
+                material = material,
+                backdrop = backdrop,
+                cornerRadius = cornerRadius,
+                interactionSource = interactionSource,
+            ) {}
+            content()
+        }
     } else {
         val palette = LocalGlassPalette.current
         val shape = remember(cornerRadius) {
