@@ -12,6 +12,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -49,7 +50,6 @@ import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarOutline
-import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -119,6 +119,7 @@ import ui.feice.mochi.effect.content.MochiBlurVisibility
 import ui.feice.mochi.effect.content.mochiBounce
 import ui.feice.mochi.effect.elastic.mochiPressDeform
 import ui.feice.mochi.effect.glass.LocalMochiBackdrop
+import ui.feice.mochi.effect.glass.LocalMochiGlassDark
 import ui.feice.mochi.effect.glass.mochiBackdropSource
 import ui.feice.mochi.effect.glass.rememberMochiBackdrop
 import ui.feice.mochi.effect.overscroll.MochiScrollDefaults
@@ -170,7 +171,6 @@ fun FullPlayerScreen(
     val progress by progressFlow.collectAsStateWithLifecycle()
 
     var showLyrics by remember { mutableStateOf(false) }
-    var showTranslation by remember { mutableStateOf(true) }
     var showCalibrationBar by remember { mutableStateOf(false) }
     var moreMenuExpanded by remember { mutableStateOf(false) }
 
@@ -233,9 +233,6 @@ fun FullPlayerScreen(
     val effectiveLyricPosMs = (progress.positionMs + playback.lyricBaseOffsetMs + manualOffsetMs).coerceAtLeast(0L)
     val activeLyricIndex = remember(lyrics, effectiveLyricPosMs) {
         LyricsParser.findActiveLineIndex(lyrics, effectiveLyricPosMs)
-    }
-    val hasTranslation = remember(lyrics) {
-        lyrics.lines.any { !it.translation.isNullOrBlank() }
     }
 
     val playerBackdrop = rememberMochiBackdrop(background = Color(0xFF141D2E))
@@ -330,8 +327,11 @@ fun FullPlayerScreen(
             )
         }
 
-        // LAYER 2: Foreground Content + Liquid Glass interactive controls
-        CompositionLocalProvider(LocalMochiBackdrop provides playerBackdrop) {
+        // LAYER 2: Foreground Content + Liquid Glass interactive controls (dark optical glass over living color backdrop)
+        CompositionLocalProvider(
+            LocalMochiBackdrop provides playerBackdrop,
+            LocalMochiGlassDark provides true,
+        ) {
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
@@ -343,14 +343,15 @@ fun FullPlayerScreen(
                 val screenWPx = with(density) { screenW.toPx() }
 
                 // Exact geometry for Cover Hero (p=0) -> Top-Left Mini Thumbnail (p=1)
-                val heroSize = (screenW - 56.dp).coerceAtMost(324.dp).coerceAtMost((screenH * 0.40f).coerceAtLeast(210.dp))
-                val miniSize = 56.dp
+                // Keep heroTop cleanly below the top-right `···` button (34..72dp) so cover NEVER overlaps it!
+                val heroSize = (screenW - 64.dp).coerceAtMost(308.dp).coerceAtMost((screenH * 0.37f).coerceAtLeast(200.dp))
+                val miniSize = 54.dp
                 val heroSizePx = with(density) { heroSize.toPx() }
                 val miniSizePx = with(density) { miniSize.toPx() }
 
-                val topHandleHeight = 24.dp
-                val heroTop = topHandleHeight + 44.dp
-                val miniTop = topHandleHeight + 14.dp
+                val miniTop = 26.dp
+                val moreBtnTop = 34.dp
+                val heroTop = 96.dp
                 val miniLeft = 24.dp
 
                 val heroCenterXPx = screenWPx / 2f
@@ -378,45 +379,48 @@ fun FullPlayerScreen(
                         ),
                 )
 
-                // 2) Top-right floating Liquid Glass `···` dropdown menu (grows directly out of button)
+                // 2) Single dark-glass `···` MochiIconDropdown (no duplicate wrapper, no white dot in light mode)
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(top = miniTop + 8.dp, end = 20.dp),
+                        .padding(top = moreBtnTop, end = 20.dp),
                 ) {
-                    GlassSurface(
-                        cornerRadius = null,
-                        material = MochiGlassDefaults.Regular,
-                        backgroundColor = Color.White.copy(alpha = 0.14f),
-                    ) {
-                        MochiIconDropdown(
-                            expanded = moreMenuExpanded,
-                            onExpandedChange = { moreMenuExpanded = it },
-                            items = moreMenuItems,
-                            onItemClick = { index ->
-                                when (index) {
-                                    0 -> onOpenComments()
-                                    1 -> onOpenQualitySheet()
-                                    2 -> {
-                                        showLyrics = true
-                                        showCalibrationBar = !showCalibrationBar
-                                    }
-                                    3 -> onDismiss()
+                    MochiIconDropdown(
+                        expanded = moreMenuExpanded,
+                        onExpandedChange = { moreMenuExpanded = it },
+                        items = moreMenuItems,
+                        onItemClick = { index ->
+                            when (index) {
+                                0 -> onOpenComments()
+                                1 -> onOpenQualitySheet()
+                                2 -> {
+                                    showLyrics = true
+                                    showCalibrationBar = !showCalibrationBar
                                 }
-                            },
-                            behavior = MochiDropdownDefaults.iconBehavior(align = MochiAlign.End),
-                            menuWidth = 188.dp,
-                            size = 38.dp,
-                            icon = {
-                                Icon(
-                                    imageVector = Icons.Rounded.MoreHoriz,
-                                    contentDescription = "更多选项",
-                                    tint = whitePrimary,
-                                    modifier = Modifier.size(22.dp),
-                                )
-                            },
-                        )
-                    }
+                                3 -> onDismiss()
+                            }
+                        },
+                        colors = MochiDropdownDefaults.dropdownColors(
+                            buttonColor = Color(0x400A1220),
+                            buttonContentColor = whitePrimary,
+                            panelColor = Color(0xDE121B2E),
+                            panelContentColor = whitePrimary,
+                            selectedColor = Color.White.copy(alpha = 0.16f),
+                            selectedContentColor = whitePrimary,
+                            highlightColor = Color.White.copy(alpha = 0.12f),
+                        ),
+                        behavior = MochiDropdownDefaults.iconBehavior(align = MochiAlign.End),
+                        menuWidth = 188.dp,
+                        size = 38.dp,
+                        icon = {
+                            Icon(
+                                imageVector = Icons.Rounded.MoreHoriz,
+                                contentDescription = "更多选项",
+                                tint = whitePrimary,
+                                modifier = Modifier.size(22.dp),
+                            )
+                        },
+                    )
                 }
 
                 // 3) Lyrics-mode compact top header text beside the shrunk top-left thumbnail (p -> 1)
@@ -482,11 +486,8 @@ fun FullPlayerScreen(
                             lyrics = lyrics,
                             isLoading = isLoadingLyrics,
                             activeIndex = activeLyricIndex,
-                            showTranslation = showTranslation,
-                            hasTranslation = hasTranslation,
                             showCalibrationBar = showCalibrationBar,
                             manualOffsetMs = manualOffsetMs,
-                            onToggleTranslation = { showTranslation = !showTranslation },
                             onToggleCalibration = { showCalibrationBar = !showCalibrationBar },
                             onAdjustOffset = { delta -> manualOffsetMs += delta },
                             onResetOffset = { manualOffsetMs = 0L },
@@ -843,11 +844,8 @@ private fun AppleMusicLyricsPane(
     lyrics: ParsedLyrics,
     isLoading: Boolean,
     activeIndex: Int,
-    showTranslation: Boolean,
-    hasTranslation: Boolean,
     showCalibrationBar: Boolean,
     manualOffsetMs: Long,
-    onToggleTranslation: () -> Unit,
     onToggleCalibration: () -> Unit,
     onAdjustOffset: (Long) -> Unit,
     onResetOffset: () -> Unit,
@@ -887,12 +885,15 @@ private fun AppleMusicLyricsPane(
     val listState = rememberLazyListState()
     var pendingSeekIndex by remember(lyrics) { mutableStateOf<Int?>(null) }
     var userBrowsing by remember { mutableStateOf(false) }
+    var hasInitialScroll by remember(lyrics) { mutableStateOf(false) }
 
-    LaunchedEffect(listState.isScrollInProgress) {
-        if (listState.isScrollInProgress) {
+    // ONLY track real user finger drags — NEVER let programmatic animateScrollToItem cancel itself!
+    val isUserDragging by listState.interactionSource.collectIsDraggedAsState()
+    LaunchedEffect(isUserDragging) {
+        if (isUserDragging) {
             userBrowsing = true
         } else if (userBrowsing) {
-            delay(3_000L)
+            delay(2_500L)
             userBrowsing = false
         }
     }
@@ -906,7 +907,13 @@ private fun AppleMusicLyricsPane(
 
     LaunchedEffect(activeIndex, userBrowsing, pendingSeekIndex) {
         if (activeIndex >= 0 && !userBrowsing && pendingSeekIndex == null) {
-            listState.animateScrollToItem((activeIndex - 1).coerceAtLeast(0))
+            val targetIdx = (activeIndex - 1).coerceAtLeast(0)
+            if (!hasInitialScroll) {
+                hasInitialScroll = true
+                listState.scrollToItem(targetIdx)
+            } else {
+                listState.animateScrollToItem(targetIdx)
+            }
         }
     }
 
@@ -1027,7 +1034,7 @@ private fun AppleMusicLyricsPane(
                             fontWeight = FontWeight.Bold,
                             textAlign = TextAlign.Start,
                         )
-                        if (showTranslation && !line.translation.isNullOrBlank()) {
+                        if (!line.translation.isNullOrBlank()) {
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
                                 text = line.translation,
@@ -1097,27 +1104,7 @@ private fun AppleMusicLyricsPane(
             }
         }
 
-        // Apple Music style floating Liquid Glass circle buttons at bottom-left (Translation) & bottom-right (Calibration)
-        if (hasTranslation) {
-            GlassSurface(
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(bottom = 8.dp)
-                    .size(40.dp)
-                    .mochiPressDeform(scale = 0.88f)
-                    .clickable(onClick = onToggleTranslation),
-                cornerRadius = null,
-                backgroundColor = if (showTranslation) Color.White.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.10f),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Translate,
-                    contentDescription = "切换译文",
-                    tint = if (showTranslation) Color.White else Color.White.copy(alpha = 0.55f),
-                    modifier = Modifier.size(20.dp),
-                )
-            }
-        }
-
+        // Floating Liquid Glass calibration toggle at bottom-right (removed unused translate button)
         if (lyrics.isSynced) {
             GlassSurface(
                 modifier = Modifier
