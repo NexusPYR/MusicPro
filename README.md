@@ -1,4 +1,4 @@
-# 🎵 Music Pro v2.3 — 液态玻璃离线无损 & 网易云直连音乐播放器
+# 🎵 Music Pro v2.3.1 — 液态玻璃离线无损 & 网易云直连音乐播放器
 
 ![Android](https://img.shields.io/badge/Android-10%2B%20(API%2029%2B)-3DDC84?style=flat-square&logo=android&logoColor=white)
 ![Kotlin](https://img.shields.io/badge/Kotlin-2.3.0-7F52FF?style=flat-square&logo=kotlin&logoColor=white)
