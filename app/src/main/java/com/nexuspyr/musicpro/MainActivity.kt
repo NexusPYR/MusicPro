@@ -15,7 +15,8 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.BackHandler
+import androidx.activity.BackEventCompat
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -44,6 +45,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,6 +53,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -70,6 +73,7 @@ import com.nexuspyr.musicpro.ui.screen.FullPlayerScreen
 import com.nexuspyr.musicpro.ui.screen.HomeTab
 import com.nexuspyr.musicpro.ui.screen.LibraryScreen
 import com.nexuspyr.musicpro.ui.screen.NeteaseLoginActivity
+import com.nexuspyr.musicpro.ui.screen.PerformanceSchedulerSheet
 import com.nexuspyr.musicpro.ui.screen.QueueOverlaySheet
 import com.nexuspyr.musicpro.ui.screen.ScanOptionsDialog
 import com.nexuspyr.musicpro.ui.screen.SettingsOverlaySheet
@@ -83,6 +87,9 @@ import com.nexuspyr.musicpro.ui.viewmodel.LibraryViewModel
 import ui.feice.mochi.anim.MochiMotionTokens
 import ui.feice.mochi.anim.MochiSprings
 import ui.feice.mochi.shape.MochiRoundedRectangle
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private enum class PendingScanAction { NONE, SHOW_DIALOG, FULL_SCAN }
 
@@ -291,6 +298,8 @@ private fun MusicProRoot(
     var showQualitySheet by remember { mutableStateOf(false) }
     var showFloatingLyricsSheet by remember { mutableStateOf(false) }
     var showCommentsSheet by remember { mutableStateOf(false) }
+    var showPerformanceSheet by remember { mutableStateOf(false) }
+    var returnToSettingsOnSubMenuBack by remember { mutableStateOf(false) }
     var detailTargetSong by remember { mutableStateOf<Song?>(null) }
     var lastDetailSong by remember { mutableStateOf<Song?>(null) }
     if (detailTargetSong != null) lastDetailSong = detailTargetSong
@@ -302,36 +311,6 @@ private fun MusicProRoot(
     LaunchedEffect(Unit) {
         viewModel.messages.collect { msg ->
             snackbarHostState.showSnackbar(msg)
-        }
-    }
-
-    BackHandler(
-        enabled = showBatchDeleteConfirm ||
-            detailTargetSong != null ||
-            showScanDialog ||
-            showQueueSheet ||
-            showFloatingLyricsSheet ||
-            showCommentsSheet ||
-            showQualitySheet ||
-            showSettingsSheet ||
-            showFullPlayer ||
-            (activeTab == HomeTab.CLOUD && cloudState.selectedCollectionTitle != null) ||
-            state.isMultiSelectMode ||
-            state.isSearchExpanded,
-    ) {
-        when {
-            showBatchDeleteConfirm -> showBatchDeleteConfirm = false
-            detailTargetSong != null -> detailTargetSong = null
-            showScanDialog -> onDismissScanDialog()
-            showQueueSheet -> showQueueSheet = false
-            showFloatingLyricsSheet -> showFloatingLyricsSheet = false
-            showCommentsSheet -> showCommentsSheet = false
-            showQualitySheet -> showQualitySheet = false
-            showSettingsSheet -> showSettingsSheet = false
-            showFullPlayer -> showFullPlayer = false
-            activeTab == HomeTab.CLOUD && cloudState.selectedCollectionTitle != null -> viewModel.closeCloudCollection()
-            state.isMultiSelectMode -> viewModel.exitMultiSelect()
-            state.isSearchExpanded -> viewModel.toggleSearchExpanded(false)
         }
     }
 
@@ -347,6 +326,108 @@ private fun MusicProRoot(
     val playerExpand = remember { Animatable(0f) }
     var showPlayerLayer by remember { mutableStateOf(false) }
     val playerMorphShape = remember { MochiRoundedRectangle(32.dp) }
+
+    // Real-time Android Predictive Back Gesture state (pure GPU graphicsLayer — zero recomposition)
+    val backScope = rememberCoroutineScope()
+    val predictiveProgress = remember { Animatable(0f) }
+    var predictiveEdge by remember { mutableIntStateOf(BackEventCompat.EDGE_LEFT) }
+    var predictiveTarget by remember { mutableStateOf<BackOverlayTarget?>(null) }
+
+    val activeBackTarget: BackOverlayTarget? = when {
+        showBatchDeleteConfirm -> BackOverlayTarget.BATCH_DELETE
+        detailTargetSong != null -> BackOverlayTarget.SONG_DETAIL
+        showScanDialog -> BackOverlayTarget.SCAN_DIALOG
+        showQueueSheet -> BackOverlayTarget.QUEUE
+        showPerformanceSheet -> BackOverlayTarget.PERFORMANCE
+        showFloatingLyricsSheet -> BackOverlayTarget.FLOATING_LYRICS
+        showCommentsSheet -> BackOverlayTarget.COMMENTS
+        showQualitySheet -> BackOverlayTarget.QUALITY
+        showSettingsSheet -> BackOverlayTarget.SETTINGS
+        showFullPlayer -> BackOverlayTarget.FULL_PLAYER
+        activeTab == HomeTab.CLOUD && cloudState.selectedCollectionTitle != null -> BackOverlayTarget.CLOUD_COLLECTION
+        state.isMultiSelectMode -> BackOverlayTarget.MULTI_SELECT
+        state.isSearchExpanded -> BackOverlayTarget.SEARCH
+        else -> null
+    }
+
+    fun dismissBackTarget(target: BackOverlayTarget) {
+        when (target) {
+            BackOverlayTarget.BATCH_DELETE -> showBatchDeleteConfirm = false
+            BackOverlayTarget.SONG_DETAIL -> detailTargetSong = null
+            BackOverlayTarget.SCAN_DIALOG -> onDismissScanDialog()
+            BackOverlayTarget.QUEUE -> showQueueSheet = false
+            BackOverlayTarget.PERFORMANCE -> {
+                showPerformanceSheet = false
+                if (returnToSettingsOnSubMenuBack) {
+                    returnToSettingsOnSubMenuBack = false
+                    showSettingsSheet = true
+                }
+            }
+            BackOverlayTarget.FLOATING_LYRICS -> {
+                showFloatingLyricsSheet = false
+                if (returnToSettingsOnSubMenuBack) {
+                    returnToSettingsOnSubMenuBack = false
+                    showSettingsSheet = true
+                }
+            }
+            BackOverlayTarget.COMMENTS -> showCommentsSheet = false
+            BackOverlayTarget.QUALITY -> {
+                showQualitySheet = false
+                if (returnToSettingsOnSubMenuBack) {
+                    returnToSettingsOnSubMenuBack = false
+                    showSettingsSheet = true
+                }
+            }
+            BackOverlayTarget.SETTINGS -> showSettingsSheet = false
+            BackOverlayTarget.FULL_PLAYER -> showFullPlayer = false
+            BackOverlayTarget.CLOUD_COLLECTION -> viewModel.closeCloudCollection()
+            BackOverlayTarget.MULTI_SELECT -> viewModel.exitMultiSelect()
+            BackOverlayTarget.SEARCH -> viewModel.toggleSearchExpanded(false)
+        }
+    }
+
+    PredictiveBackHandler(enabled = activeBackTarget != null) { progressFlow ->
+        val target = activeBackTarget ?: return@PredictiveBackHandler
+        predictiveTarget = target
+        try {
+            progressFlow.collect { backEvent ->
+                predictiveEdge = backEvent.swipeEdge
+                val p = backEvent.progress.coerceIn(0f, 1f)
+                if (target == BackOverlayTarget.FULL_PLAYER) {
+                    playerExpand.snapTo(lerp(1f, 0.78f, p))
+                } else {
+                    predictiveProgress.snapTo(p)
+                }
+            }
+            dismissBackTarget(target)
+            if (target != BackOverlayTarget.FULL_PLAYER) {
+                backScope.launch {
+                    delay(320L)
+                    if (predictiveTarget == target) {
+                        predictiveProgress.snapTo(0f)
+                        predictiveTarget = null
+                    }
+                }
+            } else {
+                predictiveTarget = null
+            }
+        } catch (e: CancellationException) {
+            if (target == BackOverlayTarget.FULL_PLAYER) {
+                backScope.launch {
+                    if (showFullPlayer) {
+                        playerExpand.animateTo(1f, MochiSprings.crisp(420))
+                    }
+                    if (predictiveTarget == target) predictiveTarget = null
+                }
+            } else {
+                backScope.launch {
+                    predictiveProgress.animateTo(0f, MochiSprings.bouncy(420))
+                    if (predictiveTarget == target) predictiveTarget = null
+                }
+            }
+            throw e
+        }
+    }
 
     LaunchedEffect(showFullPlayer) {
         if (showFullPlayer) {
@@ -404,7 +485,10 @@ private fun MusicProRoot(
             onCloudLoginClick = onLaunchNeteaseLogin,
             onCloudRefreshClick = { viewModel.restoreNeteaseSession() },
             onCloudLogoutClick = { viewModel.logoutNetease() },
-            onOpenQualitySheet = { showQualitySheet = true },
+            onOpenQualitySheet = {
+                returnToSettingsOnSubMenuBack = false
+                showQualitySheet = true
+            },
             onOpenDailyRecommend = { viewModel.openDailyRecommend() },
             onCloudSearchQueryChange = { viewModel.updateCloudSearchQuery(it) },
             onCloudSearchTabChange = { viewModel.setCloudSearchTab(it) },
@@ -461,7 +545,10 @@ private fun MusicProRoot(
                     viewModel.openCommentsForCurrentTrack()
                 },
                 onOpenQueue = { showQueueSheet = true },
-                onOpenQualitySheet = { showQualitySheet = true },
+                onOpenQualitySheet = {
+                    returnToSettingsOnSubMenuBack = false
+                    showQualitySheet = true
+                },
                 expandProgress = { playerExpand.value },
                 modifier = Modifier
                     .fillMaxSize()
@@ -505,7 +592,14 @@ private fun MusicProRoot(
                     onSelectIndex = { viewModel.playbackController.skipToQueueIndex(it) },
                     onRemoveIndex = { viewModel.playbackController.removeFromQueue(it) },
                     onDismiss = { showQueueSheet = false },
-                    cardModifier = Modifier.animateEnterExit(enter = sheetEnter, exit = sheetExit),
+                    cardModifier = Modifier
+                        .animateEnterExit(enter = sheetEnter, exit = sheetExit)
+                        .predictiveBackCard(
+                            isActive = { predictiveTarget == BackOverlayTarget.QUEUE },
+                            progress = { predictiveProgress.value },
+                            swipeEdge = { predictiveEdge },
+                            isBottomSheet = true,
+                        ),
                 )
             }
 
@@ -526,11 +620,18 @@ private fun MusicProRoot(
                     onExcludeRecordingsChange = { viewModel.setExcludeRecordings(it) },
                     onQualityClick = {
                         showSettingsSheet = false
+                        returnToSettingsOnSubMenuBack = true
                         showQualitySheet = true
                     },
                     onFloatingLyricsClick = {
                         showSettingsSheet = false
+                        returnToSettingsOnSubMenuBack = true
                         showFloatingLyricsSheet = true
+                    },
+                    onPerformanceClick = {
+                        showSettingsSheet = false
+                        returnToSettingsOnSubMenuBack = true
+                        showPerformanceSheet = true
                     },
                     onNeteaseLoginClick = {
                         showSettingsSheet = false
@@ -542,7 +643,14 @@ private fun MusicProRoot(
                         viewModel.logoutNetease()
                     },
                     onDismiss = { showSettingsSheet = false },
-                    cardModifier = Modifier.animateEnterExit(enter = sheetEnter, exit = sheetExit),
+                    cardModifier = Modifier
+                        .animateEnterExit(enter = sheetEnter, exit = sheetExit)
+                        .predictiveBackCard(
+                            isActive = { predictiveTarget == BackOverlayTarget.SETTINGS },
+                            progress = { predictiveProgress.value },
+                            swipeEdge = { predictiveEdge },
+                            isBottomSheet = true,
+                        ),
                 )
             }
 
@@ -554,8 +662,18 @@ private fun MusicProRoot(
                 AudioQualitySheet(
                     selectedQuality = state.settings.neteaseQuality,
                     onSelectQuality = { viewModel.setNeteaseQuality(it) },
-                    onDismiss = { showQualitySheet = false },
-                    cardModifier = Modifier.animateEnterExit(enter = sheetEnter, exit = sheetExit),
+                    onDismiss = {
+                        showQualitySheet = false
+                        returnToSettingsOnSubMenuBack = false
+                    },
+                    cardModifier = Modifier
+                        .animateEnterExit(enter = sheetEnter, exit = sheetExit)
+                        .predictiveBackCard(
+                            isActive = { predictiveTarget == BackOverlayTarget.QUALITY },
+                            progress = { predictiveProgress.value },
+                            swipeEdge = { predictiveEdge },
+                            isBottomSheet = true,
+                        ),
                 )
             }
 
@@ -566,11 +684,27 @@ private fun MusicProRoot(
             ) {
                 CommentsOverlaySheet(
                     commentsState = commentsState,
+                    isLoggedIn = cloudState.account != null,
                     getCachedRemote = viewModel::getCachedRemoteCover,
                     loadRemote = viewModel::loadRemoteCover,
+                    onSortModeChange = { viewModel.setCommentSortMode(it) },
                     onLoadMore = { viewModel.loadMoreComments() },
+                    onToggleLike = { viewModel.toggleCommentLike(it) },
+                    onSelectReply = { viewModel.selectReplyTarget(it) },
+                    onSubmitComment = { text, onDone -> viewModel.submitComment(text, onDone) },
+                    onLoginClick = {
+                        showCommentsSheet = false
+                        onLaunchNeteaseLogin()
+                    },
                     onDismiss = { showCommentsSheet = false },
-                    cardModifier = Modifier.animateEnterExit(enter = sheetEnter, exit = sheetExit),
+                    cardModifier = Modifier
+                        .animateEnterExit(enter = sheetEnter, exit = sheetExit)
+                        .predictiveBackCard(
+                            isActive = { predictiveTarget == BackOverlayTarget.COMMENTS },
+                            progress = { predictiveProgress.value },
+                            swipeEdge = { predictiveEdge },
+                            isBottomSheet = true,
+                        ),
                 )
             }
 
@@ -585,8 +719,51 @@ private fun MusicProRoot(
                     hasOverlayPermission = hasOverlayPermission,
                     onRequestOverlayPermission = onRequestOverlayPermission,
                     onConfigChange = { viewModel.updateFloatingLyrics(it) },
-                    onDismiss = { showFloatingLyricsSheet = false },
-                    cardModifier = Modifier.animateEnterExit(enter = sheetEnter, exit = sheetExit),
+                    onDismiss = {
+                        showFloatingLyricsSheet = false
+                        returnToSettingsOnSubMenuBack = false
+                    },
+                    cardModifier = Modifier
+                        .animateEnterExit(enter = sheetEnter, exit = sheetExit)
+                        .predictiveBackCard(
+                            isActive = { predictiveTarget == BackOverlayTarget.FLOATING_LYRICS },
+                            progress = { predictiveProgress.value },
+                            swipeEdge = { predictiveEdge },
+                            isBottomSheet = true,
+                        ),
+                )
+            }
+
+            AnimatedVisibility(
+                visible = showPerformanceSheet,
+                enter = fadeIn(MochiMotionTokens.Fade),
+                exit = fadeOut(MochiMotionTokens.FadeOut),
+            ) {
+                PerformanceSchedulerSheet(
+                    settings = state.settings,
+                    playback = state.playback,
+                    libraryCount = state.allSongs.size,
+                    onApplyGlassProfile = { targetIntensity, targetBlur ->
+                        viewModel.setGlassIntensity(targetIntensity)
+                        viewModel.setGlassBlur(targetBlur)
+                    },
+                    onBackToSettings = {
+                        showPerformanceSheet = false
+                        returnToSettingsOnSubMenuBack = false
+                        showSettingsSheet = true
+                    },
+                    onDismiss = {
+                        showPerformanceSheet = false
+                        returnToSettingsOnSubMenuBack = false
+                    },
+                    cardModifier = Modifier
+                        .animateEnterExit(enter = sheetEnter, exit = sheetExit)
+                        .predictiveBackCard(
+                            isActive = { predictiveTarget == BackOverlayTarget.PERFORMANCE },
+                            progress = { predictiveProgress.value },
+                            swipeEdge = { predictiveEdge },
+                            isBottomSheet = true,
+                        ),
                 )
             }
 
@@ -599,7 +776,14 @@ private fun MusicProRoot(
                     onFullScan = { viewModel.syncDeviceLibrary() },
                     onPickFolder = onPickFolder,
                     onDismiss = onDismissScanDialog,
-                    cardModifier = Modifier.animateEnterExit(enter = dialogEnter, exit = dialogExit),
+                    cardModifier = Modifier
+                        .animateEnterExit(enter = dialogEnter, exit = dialogExit)
+                        .predictiveBackCard(
+                            isActive = { predictiveTarget == BackOverlayTarget.SCAN_DIALOG },
+                            progress = { predictiveProgress.value },
+                            swipeEdge = { predictiveEdge },
+                            isBottomSheet = false,
+                        ),
                 )
             }
 
@@ -613,7 +797,14 @@ private fun MusicProRoot(
                         song = target,
                         onCopyPath = onCopyPath,
                         onDismiss = { detailTargetSong = null },
-                        cardModifier = Modifier.animateEnterExit(enter = dialogEnter, exit = dialogExit),
+                        cardModifier = Modifier
+                            .animateEnterExit(enter = dialogEnter, exit = dialogExit)
+                            .predictiveBackCard(
+                                isActive = { predictiveTarget == BackOverlayTarget.SONG_DETAIL },
+                                progress = { predictiveProgress.value },
+                                swipeEdge = { predictiveEdge },
+                                isBottomSheet = false,
+                            ),
                     )
                 }
             }
@@ -630,7 +821,14 @@ private fun MusicProRoot(
                         viewModel.batchDeleteSelected()
                     },
                     onDismiss = { showBatchDeleteConfirm = false },
-                    cardModifier = Modifier.animateEnterExit(enter = dialogEnter, exit = dialogExit),
+                    cardModifier = Modifier
+                        .animateEnterExit(enter = dialogEnter, exit = dialogExit)
+                        .predictiveBackCard(
+                            isActive = { predictiveTarget == BackOverlayTarget.BATCH_DELETE },
+                            progress = { predictiveProgress.value },
+                            swipeEdge = { predictiveEdge },
+                            isBottomSheet = false,
+                        ),
                 )
             }
             SnackbarHost(
@@ -654,4 +852,41 @@ private fun MusicProRoot(
             }
         }
     }
+}
+
+private enum class BackOverlayTarget {
+    BATCH_DELETE,
+    SONG_DETAIL,
+    SCAN_DIALOG,
+    QUEUE,
+    PERFORMANCE,
+    FLOATING_LYRICS,
+    COMMENTS,
+    QUALITY,
+    SETTINGS,
+    FULL_PLAYER,
+    CLOUD_COLLECTION,
+    MULTI_SELECT,
+    SEARCH,
+}
+
+private fun Modifier.predictiveBackCard(
+    isActive: () -> Boolean,
+    progress: () -> Float,
+    swipeEdge: () -> Int,
+    isBottomSheet: Boolean,
+): Modifier = this.graphicsLayer {
+    if (!isActive()) return@graphicsLayer
+    val p = progress().coerceIn(0f, 1f)
+    if (p <= 0.001f) return@graphicsLayer
+    val dir = if (swipeEdge() == BackEventCompat.EDGE_RIGHT) -1f else 1f
+    val s = lerp(1f, if (isBottomSheet) 0.90f else 0.86f, p)
+    scaleX = s
+    scaleY = s
+    translationX = dir * (if (isBottomSheet) 18.dp else 20.dp).toPx() * p
+    if (isBottomSheet) {
+        translationY = 56.dp.toPx() * p
+        transformOrigin = TransformOrigin(0.5f, 0.85f)
+    }
+    alpha = lerp(1f, if (isBottomSheet) 0.82f else 0.72f, p)
 }

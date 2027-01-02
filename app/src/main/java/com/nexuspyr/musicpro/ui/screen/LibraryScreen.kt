@@ -102,6 +102,7 @@ import com.kyant.backdrop.backdrops.LayerBackdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.nexuspyr.musicpro.ui.components.CoverArt
 import com.nexuspyr.musicpro.ui.glass.AgslAmbientBackdrop
+import com.nexuspyr.musicpro.ui.glass.GlassDropletButton
 import com.nexuspyr.musicpro.ui.glass.GlassSurface
 import com.nexuspyr.musicpro.ui.glass.LocalCrystalBackdrop
 import com.nexuspyr.musicpro.ui.glass.liquidGlassCard
@@ -1045,19 +1046,18 @@ private fun MiniPlayerPill(
                     )
                 }
 
-                IconButton(
+                GlassDropletButton(
                     onClick = onTogglePlayPause,
-                    modifier = Modifier
-                        .size(40.dp)
-                        .mochiPressDeform(scale = 0.88f, follow = 2.dp)
-                        .clip(CircleShape)
-                        .background(palette.accentSoft),
+                    modifier = Modifier.size(42.dp),
+                    tintColor = palette.accent,
                 ) {
                     Icon(
                         imageVector = if (playback.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                         contentDescription = "播放或暂停",
                         tint = palette.accent,
-                        modifier = Modifier.mochiBounce(trigger = playback.isPlaying),
+                        modifier = Modifier
+                            .size(24.dp)
+                            .mochiBounce(trigger = playback.isPlaying),
                     )
                 }
                 IconButton(

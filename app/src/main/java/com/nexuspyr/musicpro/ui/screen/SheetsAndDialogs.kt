@@ -13,18 +13,24 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -41,6 +47,8 @@ import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.ThumbUp
 import androidx.compose.material.icons.rounded.ThumbUpOffAlt
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -53,6 +61,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -64,15 +73,20 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nexuspyr.musicpro.cloud.NeteaseAccount
 import com.nexuspyr.musicpro.cloud.NeteaseAudioQuality
+import com.nexuspyr.musicpro.cloud.CommentSortMode
 import com.nexuspyr.musicpro.cloud.NeteaseComment
 import com.nexuspyr.musicpro.data.model.AppSettings
 import com.nexuspyr.musicpro.data.model.FloatingLyricsConfig
@@ -91,6 +105,7 @@ import kotlinx.collections.immutable.persistentListOf
 import ui.feice.mochi.basic.MochiSegmentedControl
 import ui.feice.mochi.basic.MochiSlider
 import ui.feice.mochi.basic.MochiSwitch
+import ui.feice.mochi.effect.content.mochiBounce
 import ui.feice.mochi.effect.elastic.mochiPressDeform
 import ui.feice.mochi.effect.overscroll.MochiScrollDefaults
 import ui.feice.mochi.theme.MochiGlassDefaults
@@ -250,6 +265,7 @@ fun SettingsOverlaySheet(
     onExcludeRecordingsChange: (Boolean) -> Unit,
     onQualityClick: () -> Unit,
     onFloatingLyricsClick: () -> Unit,
+    onPerformanceClick: () -> Unit,
     onNeteaseLoginClick: () -> Unit,
     onNeteaseLogoutClick: () -> Unit,
     onDismiss: () -> Unit,
@@ -572,6 +588,50 @@ fun SettingsOverlaySheet(
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
                         .background(if (settings.floatingLyrics.enabled) palette.accentSoft else palette.borderBottom)
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = palette.textSecondary, modifier = Modifier.size(18.dp))
+            }
+
+            HorizontalDivider(color = palette.borderBottom)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onPerformanceClick)
+                    .padding(vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Speed,
+                    contentDescription = null,
+                    tint = palette.accent,
+                    modifier = Modifier.size(21.dp),
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("性能调度", color = palette.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    val schedDesc = when {
+                        settings.glassIntensity <= 0.05f -> "省电旁路 · 实时帧率、内存与渲染管线监控"
+                        settings.glassBlur <= 0.02f -> "零模糊水晶满帧 · 实时 FPS 与 GPU 调度监控"
+                        else -> "折射 $intensityPct% · 模糊 ${blurDpDisplay}dp · 实时帧率与内存监控"
+                    }
+                    Text(
+                        text = schedDesc,
+                        color = palette.textSecondary,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Text(
+                    text = if (settings.glassIntensity <= 0.05f) "省电" else if (settings.glassBlur <= 0.02f) "满帧" else "均衡",
+                    color = palette.accent,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(palette.accentSoft)
                         .padding(horizontal = 8.dp, vertical = 3.dp),
                 )
                 Spacer(modifier = Modifier.width(4.dp))
@@ -907,16 +967,40 @@ fun AudioQualitySheet(
 @Composable
 fun CommentsOverlaySheet(
     commentsState: CommentsUiState,
+    isLoggedIn: Boolean,
     getCachedRemote: (String, Int) -> ImageBitmap?,
     loadRemote: suspend (String, Int) -> ImageBitmap?,
+    onSortModeChange: (CommentSortMode) -> Unit,
     onLoadMore: () -> Unit,
+    onToggleLike: (NeteaseComment) -> Unit,
+    onSelectReply: (NeteaseComment?) -> Unit,
+    onSubmitComment: (String, () -> Unit) -> Unit,
+    onLoginClick: () -> Unit,
     onDismiss: () -> Unit,
     cardModifier: Modifier = Modifier,
 ) {
     val palette = LocalGlassPalette.current
-    val sheetShape = remember { RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp) }
     val scrimInteraction = remember { MutableInteractionSource() }
     val cardInteraction = remember { MutableInteractionSource() }
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val listState = rememberLazyListState()
+    val sortModes = remember { CommentSortMode.entries }
+    val sortLabels = remember { persistentListOf("按热度", "时间 ↓", "时间 ↑") }
+    var draftText by remember(commentsState.songId) { mutableStateOf("") }
+
+    LaunchedEffect(commentsState.sortMode, commentsState.songId) {
+        listState.scrollToItem(0)
+    }
+
+    val handleSubmit = {
+        val text = draftText.trim()
+        if (text.isNotEmpty() && !commentsState.isSubmitting) {
+            onSubmitComment(text) {
+                draftText = ""
+                keyboardController?.hide()
+            }
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -928,10 +1012,11 @@ fun CommentsOverlaySheet(
         GlassSurface(
             modifier = cardModifier
                 .fillMaxWidth()
-                .heightIn(min = 340.dp, max = 600.dp)
                 .padding(horizontal = 10.dp)
                 .navigationBarsPadding()
+                .imePadding()
                 .padding(bottom = 10.dp)
+                .heightIn(min = 320.dp, max = 620.dp)
                 .clickable(interactionSource = cardInteraction, indication = null, onClick = {}),
             cornerRadius = 28.dp,
             material = MochiGlassDefaults.Thick,
@@ -981,6 +1066,32 @@ fun CommentsOverlaySheet(
                 }
             }
             Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .liquidGlassCard(cornerRadius = null),
+                ) {
+                    MochiSegmentedControl(
+                        items = sortLabels,
+                        selectedIndex = sortModes.indexOf(commentsState.sortMode).coerceAtLeast(0),
+                        onSelect = { idx -> sortModes.getOrNull(idx)?.let(onSortModeChange) },
+                        colors = rememberGlassSegmentedColors(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                Text(
+                    text = commentsState.sortMode.description,
+                    color = palette.textSecondary,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                )
+            }
+            Spacer(modifier = Modifier.height(8.dp))
             HorizontalDivider(color = palette.borderBottom)
 
             when {
@@ -988,7 +1099,7 @@ fun CommentsOverlaySheet(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(220.dp),
+                            .weight(1f),
                         contentAlignment = Alignment.Center,
                     ) {
                         CircularProgressIndicator(color = palette.accent)
@@ -998,14 +1109,15 @@ fun CommentsOverlaySheet(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(200.dp),
+                            .weight(1f),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text("暂无网易云评论", color = palette.textSecondary, fontSize = 14.sp)
+                        Text("暂无网易云评论，来抢个沙发吧", color = palette.textSecondary, fontSize = 14.sp)
                     }
                 }
                 else -> {
                     LazyColumn(
+                        state = listState,
                         modifier = Modifier.fillMaxWidth().weight(1f),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
@@ -1023,25 +1135,41 @@ fun CommentsOverlaySheet(
                                 items = commentsState.hotComments,
                                 key = { idx, c -> "hot_${c.commentId}_$idx" },
                             ) { _, comment ->
-                                CommentItemRow(comment, getCachedRemote, loadRemote)
+                                CommentItemRow(
+                                    comment = comment,
+                                    isLiking = comment.commentId in commentsState.likingCommentIds,
+                                    getCachedRemote = getCachedRemote,
+                                    loadRemote = loadRemote,
+                                    onLikeClick = { onToggleLike(comment) },
+                                    onReplyClick = { onSelectReply(comment) },
+                                )
                             }
                         }
 
                         if (commentsState.latestComments.isNotEmpty()) {
-                            item(key = "latest_header") {
-                                Text(
-                                    text = "最新评论",
-                                    color = palette.textPrimary,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(top = 12.dp),
-                                )
+                            if (commentsState.hotComments.isNotEmpty()) {
+                                item(key = "latest_header") {
+                                    Text(
+                                        text = "全部评论",
+                                        color = palette.textPrimary,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(top = 12.dp),
+                                    )
+                                }
                             }
                             itemsIndexed(
                                 items = commentsState.latestComments,
                                 key = { idx, c -> "lat_${c.commentId}_$idx" },
                             ) { _, comment ->
-                                CommentItemRow(comment, getCachedRemote, loadRemote)
+                                CommentItemRow(
+                                    comment = comment,
+                                    isLiking = comment.commentId in commentsState.likingCommentIds,
+                                    getCachedRemote = getCachedRemote,
+                                    loadRemote = loadRemote,
+                                    onLikeClick = { onToggleLike(comment) },
+                                    onReplyClick = { onSelectReply(comment) },
+                                )
                             }
                         }
 
@@ -1070,6 +1198,125 @@ fun CommentsOverlaySheet(
                     }
                 }
             }
+
+            Spacer(modifier = Modifier.height(8.dp))
+            HorizontalDivider(color = palette.borderBottom)
+            Spacer(modifier = Modifier.height(8.dp))
+
+            if (commentsState.replyTarget != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 6.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(palette.accentSoft)
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "回复 @${commentsState.replyTarget.userName}：${commentsState.replyTarget.content}",
+                        color = palette.accent,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "取消回复",
+                        tint = palette.accent,
+                        modifier = Modifier
+                            .padding(start = 6.dp)
+                            .size(16.dp)
+                            .clickable { onSelectReply(null) },
+                    )
+                }
+            }
+
+            if (!isLoggedIn) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .liquidGlassCard(cornerRadius = 20.dp)
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "登录网易云账号即可点赞和发表评论",
+                        color = palette.textSecondary,
+                        fontSize = 13.sp,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = onLoginClick) {
+                        Text("去登录", color = palette.accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .liquidGlassCard(cornerRadius = 20.dp)
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        if (draftText.isEmpty()) {
+                            Text(
+                                text = commentsState.replyTarget?.let { "回复 @${it.userName}..." }
+                                    ?: "发条友善的评论...",
+                                color = palette.textSecondary.copy(alpha = 0.72f),
+                                fontSize = 14.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        BasicTextField(
+                            value = draftText,
+                            onValueChange = { if (it.length <= 140) draftText = it },
+                            textStyle = TextStyle(
+                                color = palette.textPrimary,
+                                fontSize = 14.sp,
+                                lineHeight = 20.sp,
+                            ),
+                            cursorBrush = SolidColor(palette.accent),
+                            maxLines = 3,
+                            enabled = !commentsState.isSubmitting && commentsState.songId != null,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                            keyboardActions = KeyboardActions(onSend = { handleSubmit() }),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    val canSend = draftText.isNotBlank() && !commentsState.isSubmitting && commentsState.songId != null
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .mochiPressDeform(scale = 0.88f)
+                            .clip(CircleShape)
+                            .background(if (canSend) palette.accent else palette.surface)
+                            .clickable(enabled = canSend) { handleSubmit() },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (commentsState.isSubmitting) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = Color.White,
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.Send,
+                                contentDescription = "发送评论",
+                                tint = if (canSend) Color.White else palette.textSecondary.copy(alpha = 0.5f),
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                }
+            }
             }
         }
     }
@@ -1078,10 +1325,14 @@ fun CommentsOverlaySheet(
 @Composable
 private fun CommentItemRow(
     comment: NeteaseComment,
+    isLiking: Boolean,
     getCachedRemote: (String, Int) -> ImageBitmap?,
     loadRemote: suspend (String, Int) -> ImageBitmap?,
+    onLikeClick: () -> Unit,
+    onReplyClick: () -> Unit,
 ) {
     val palette = LocalGlassPalette.current
+    val likeTint = if (comment.liked) palette.accent else palette.textSecondary
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -1122,21 +1373,31 @@ private fun CommentItemRow(
                     fontSize = 11.sp,
                 )
             }
-            if (comment.likedCount > 0L) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(14.dp))
+                    .mochiPressDeform(scale = 0.86f)
+                    .clickable(enabled = !isLiking && comment.commentId > 0L, onClick = onLikeClick)
+                    .padding(horizontal = 8.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (comment.likedCount > 0L) {
                     Text(
                         text = formatCommentCount(comment.likedCount),
-                        color = palette.textSecondary,
+                        color = likeTint,
                         fontSize = 11.sp,
+                        fontWeight = if (comment.liked) FontWeight.SemiBold else FontWeight.Normal,
                     )
-                    Spacer(modifier = Modifier.width(3.dp))
-                    Icon(
-                        imageVector = Icons.Rounded.ThumbUpOffAlt,
-                        contentDescription = null,
-                        tint = palette.textSecondary,
-                        modifier = Modifier.size(14.dp),
-                    )
+                    Spacer(modifier = Modifier.width(4.dp))
                 }
+                Icon(
+                    imageVector = if (comment.liked) Icons.Rounded.ThumbUp else Icons.Rounded.ThumbUpOffAlt,
+                    contentDescription = if (comment.liked) "取消点赞" else "点赞评论",
+                    tint = likeTint,
+                    modifier = Modifier
+                        .size(15.dp)
+                        .mochiBounce(trigger = comment.liked),
+                )
             }
         }
         Spacer(modifier = Modifier.height(6.dp))
@@ -1145,7 +1406,12 @@ private fun CommentItemRow(
             color = palette.textPrimary,
             fontSize = 14.sp,
             lineHeight = 20.sp,
-            modifier = Modifier.padding(start = 44.dp),
+            modifier = Modifier
+                .padding(start = 44.dp)
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(8.dp))
+                .clickable(enabled = comment.commentId > 0L, onClick = onReplyClick)
+                .padding(vertical = 2.dp),
         )
         if (!comment.repliedContent.isNullOrBlank()) {
             Spacer(modifier = Modifier.height(6.dp))
@@ -1160,6 +1426,19 @@ private fun CommentItemRow(
                     .clip(RoundedCornerShape(8.dp))
                     .background(palette.surface)
                     .padding(horizontal = 10.dp, vertical = 6.dp),
+            )
+        }
+        if (comment.commentId > 0L) {
+            Text(
+                text = "回复",
+                color = palette.textSecondary.copy(alpha = 0.78f),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier
+                    .padding(start = 44.dp, top = 4.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(onClick = onReplyClick)
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
             )
         }
         Spacer(modifier = Modifier.height(8.dp))

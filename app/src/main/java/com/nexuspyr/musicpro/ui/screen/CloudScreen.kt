@@ -754,6 +754,7 @@ private fun RecommendedPlaylistCard(
             color = palette.textPrimary,
             fontSize = 12.sp,
             fontWeight = FontWeight.Medium,
+            minLines = 2,
             maxLines = 2,
             lineHeight = 16.sp,
             overflow = TextOverflow.Ellipsis,

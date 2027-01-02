@@ -4,9 +4,12 @@ import android.graphics.RuntimeShader
 import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
@@ -15,12 +18,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.kyant.backdrop.backdrops.LayerBackdrop
@@ -34,6 +39,7 @@ import com.nexuspyr.musicpro.ui.theme.LocalGlassIntensity
 import com.nexuspyr.musicpro.ui.theme.LocalGlassPalette
 import ui.feice.mochi.basic.MochiSegmentedColors
 import ui.feice.mochi.basic.MochiSegmentedDefaults
+import ui.feice.mochi.effect.elastic.mochiPressDeform
 import ui.feice.mochi.effect.glass.LocalMochiGlassDark
 import ui.feice.mochi.shape.MochiCapsule
 import ui.feice.mochi.shape.MochiRoundedRectangle
@@ -216,6 +222,121 @@ fun GlassSurface(
                 .background(fill)
                 .border(width = 1.dp, brush = borderBrush, shape = shape),
             contentAlignment = contentAlignment,
+            content = content,
+        )
+    }
+}
+
+/**
+ * Convex optical water-droplet Liquid Glass circular button powered by Kyant `drawBackdrop`.
+ * Keeps blur ultra-crisp while applying stronger spherical edge refraction, RGB chromatic
+ * dispersion, a curved top-left specular sheen, and an elastic Mochi press response.
+ */
+@Composable
+fun GlassDropletButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    tintColor: Color? = null,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val backdropLayer = LocalCrystalBackdrop.current
+    val palette = LocalGlassPalette.current
+    val forceDarkGlass = LocalMochiGlassDark.current
+    val isDarkGlass = palette.isDark || forceDarkGlass
+    val intensity = LocalGlassIntensity.current.coerceIn(0f, 1f)
+    val blurLevel = LocalGlassBlur.current.coerceIn(0f, 1f)
+    val interaction = remember { MutableInteractionSource() }
+    val baseTint = tintColor ?: palette.accent
+
+    val rimBrush = remember(isDarkGlass, intensity, baseTint) {
+        Brush.linearGradient(
+            colors = listOf(
+                Color.White.copy(alpha = if (isDarkGlass) (0.58f + 0.32f * intensity).coerceAtMost(0.95f) else 0.96f),
+                baseTint.copy(alpha = if (isDarkGlass) 0.24f else 0.20f),
+                Color.White.copy(alpha = if (isDarkGlass) 0.36f else 0.62f),
+            ),
+        )
+    }
+    val domeSheenBrush = remember(isDarkGlass, baseTint, intensity) {
+        Brush.verticalGradient(
+            colors = listOf(
+                Color.White.copy(alpha = if (isDarkGlass) 0.26f + 0.14f * intensity else 0.56f + 0.18f * intensity),
+                baseTint.copy(alpha = if (isDarkGlass) 0.18f else 0.13f),
+                baseTint.copy(alpha = if (isDarkGlass) 0.28f else 0.20f),
+            ),
+        )
+    }
+
+    val interactiveMod = modifier
+        .mochiPressDeform(scale = 0.86f, follow = 2.5.dp)
+        .clickable(
+            interactionSource = interaction,
+            indication = null,
+            role = Role.Button,
+            onClick = onClick,
+        )
+
+    if (backdropLayer != null && intensity > 0.05f && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        val dropletBlurDp = (blurLevel * 5f).dp
+        val refractionHeightDp = (10f + 10f * intensity).dp
+        val refractionAmountDp = (18f + 22f * intensity).dp
+        val highlightAlpha = (0.62f + 0.38f * intensity).coerceIn(0f, 1f)
+        val enableChromatic = intensity >= 0.35f
+
+        Box(
+            modifier = interactiveMod,
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .drawBackdrop(
+                        backdrop = backdropLayer,
+                        shape = { CircleShape },
+                        effects = {
+                            vibrancy()
+                            val blurPx = dropletBlurDp.toPx()
+                            if (blurPx > 0.5f) {
+                                blur(radius = blurPx)
+                            }
+                            lens(
+                                refractionHeight = refractionHeightDp.toPx(),
+                                refractionAmount = refractionAmountDp.toPx(),
+                                depthEffect = true,
+                                chromaticAberration = enableChromatic,
+                            )
+                        },
+                        highlight = { Highlight.Default.copy(alpha = highlightAlpha) },
+                        shadow = null,
+                        onDrawSurface = {
+                            drawRect(brush = domeSheenBrush)
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(
+                                        Color.White.copy(alpha = if (isDarkGlass) 0.34f else 0.62f),
+                                        Color.Transparent,
+                                    ),
+                                    center = Offset(size.width * 0.32f, size.height * 0.24f),
+                                    radius = size.minDimension * 0.52f,
+                                ),
+                            )
+                        },
+                    )
+                    .border(
+                        width = (0.9f + 0.45f * intensity).dp,
+                        brush = rimBrush,
+                        shape = CircleShape,
+                    ),
+            )
+            content()
+        }
+    } else {
+        Box(
+            modifier = interactiveMod
+                .clip(CircleShape)
+                .background(domeSheenBrush)
+                .border(width = 1.dp, brush = rimBrush, shape = CircleShape),
+            contentAlignment = Alignment.Center,
             content = content,
         )
     }

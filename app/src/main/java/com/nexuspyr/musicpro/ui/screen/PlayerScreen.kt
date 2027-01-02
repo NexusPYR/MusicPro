@@ -4,7 +4,6 @@ import android.content.Context
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
@@ -30,7 +29,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -84,7 +82,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -115,6 +112,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import ui.feice.mochi.anim.MochiSprings
+import ui.feice.mochi.basic.MochiAlign
+import ui.feice.mochi.basic.MochiDropdownDefaults
+import ui.feice.mochi.basic.MochiIconDropdown
 import ui.feice.mochi.basic.MochiItem
 import ui.feice.mochi.basic.MochiSlider
 import ui.feice.mochi.effect.content.MochiBlurText
@@ -122,6 +122,7 @@ import ui.feice.mochi.effect.content.MochiBlurTransitions
 import ui.feice.mochi.effect.content.MochiBlurVisibility
 import ui.feice.mochi.effect.content.mochiBounce
 import ui.feice.mochi.effect.elastic.mochiPressDeform
+import ui.feice.mochi.effect.glass.LocalMochiBackdrop
 import ui.feice.mochi.effect.glass.LocalMochiGlassDark
 import ui.feice.mochi.effect.overscroll.MochiScrollDefaults
 import ui.feice.mochi.shape.MochiCapsule
@@ -386,6 +387,55 @@ fun FullPlayerScreen(
                             onClick = onDismiss,
                         ),
                 )
+
+                // 2) Original MochiIconDropdown with full liquid metaball morphing.
+                // Both buttonColor and panelColor use alpha = 1f so MochiMetaball takes the
+                // separate-drawPath opaque path and avoids mochi-compose 0.3.0's translucent
+                // unionPath opposite-winding bug (CCW addOval inside CW G2 roundRect punching a hole).
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = moreBtnTop, end = 20.dp),
+                ) {
+                    CompositionLocalProvider(LocalMochiBackdrop provides null) {
+                        MochiIconDropdown(
+                            expanded = moreMenuExpanded,
+                            onExpandedChange = { moreMenuExpanded = it },
+                            items = moreMenuItems,
+                            onItemClick = { index ->
+                                when (index) {
+                                    0 -> onOpenComments()
+                                    1 -> onOpenQualitySheet()
+                                    2 -> {
+                                        showLyrics = true
+                                        showCalibrationBar = !showCalibrationBar
+                                    }
+                                    3 -> onDismiss()
+                                }
+                            },
+                            colors = MochiDropdownDefaults.dropdownColors(
+                                buttonColor = Color(0xFF1D273B),
+                                buttonContentColor = whitePrimary,
+                                panelColor = Color(0xFF11192A),
+                                panelContentColor = whitePrimary,
+                                selectedColor = Color.White.copy(alpha = 0.18f),
+                                selectedContentColor = whitePrimary,
+                                highlightColor = Color.White.copy(alpha = 0.14f),
+                            ),
+                            behavior = MochiDropdownDefaults.iconBehavior(align = MochiAlign.End),
+                            menuWidth = 188.dp,
+                            size = 38.dp,
+                            icon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.MoreHoriz,
+                                    contentDescription = "更多选项",
+                                    tint = whitePrimary,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            },
+                        )
+                    }
+                }
 
                 // 3) Lyrics-mode compact top header text beside the shrunk top-left thumbnail (p -> 1)
                 Row(
@@ -797,105 +847,6 @@ fun FullPlayerScreen(
 
                     // Keep subtle unused ref alive cleanly
                     if (whiteSubtle.alpha < 0f) Spacer(Modifier.height(0.dp))
-                }
-
-                PlayerActionMenu(
-                    expanded = moreMenuExpanded,
-                    onExpandedChange = { moreMenuExpanded = it },
-                    items = moreMenuItems,
-                    onItemClick = { index ->
-                        moreMenuExpanded = false
-                        when (index) {
-                            0 -> onOpenComments()
-                            1 -> onOpenQualitySheet()
-                            2 -> {
-                                showLyrics = true
-                                showCalibrationBar = !showCalibrationBar
-                            }
-                            3 -> onDismiss()
-                        }
-                    },
-                    anchorModifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(top = moreBtnTop, end = 20.dp),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun PlayerActionMenu(
-    expanded: Boolean,
-    onExpandedChange: (Boolean) -> Unit,
-    items: List<MochiItem>,
-    onItemClick: (Int) -> Unit,
-    anchorModifier: Modifier = Modifier,
-) {
-    val progress by animateFloatAsState(
-        targetValue = if (expanded) 1f else 0f,
-        animationSpec = MochiSprings.crisp(380),
-        label = "Player actions morph",
-    )
-    val p = progress.coerceIn(0f, 1f)
-    val panelWidth = 188.dp
-    val rowHeight = 48.dp
-    val panelHeight = rowHeight * items.size + 12.dp
-    val triggerInteraction = remember { MutableInteractionSource() }
-    BackHandler(enabled = expanded) { onExpandedChange(false) }
-
-    if (expanded) {
-        Box(
-            Modifier.fillMaxSize().clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClickLabel = "关闭更多选项",
-            ) { onExpandedChange(false) },
-        )
-    }
-
-    val shape = remember { MochiRoundedRectangle(19.dp) }
-    Box(
-        anchorModifier
-            .size(width = lerp(38f, panelWidth.value, p).dp, height = lerp(38f, panelHeight.value, p).dp)
-            .clip(shape)
-            .background(androidx.compose.ui.graphics.lerp(Color(0x7308101E), Color(0xEB0B1220), p)),
-    ) {
-        if (p < 0.20f && !expanded) {
-            Box(
-                modifier = Modifier.align(Alignment.TopEnd).size(38.dp)
-                    .mochiPressDeform(scale = 0.90f)
-                    .clickable(
-                        interactionSource = triggerInteraction,
-                        indication = null,
-                        role = Role.Button,
-                        onClick = { onExpandedChange(true) },
-                    )
-                    .graphicsLayer { alpha = 1f - p / 0.20f },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(Icons.Rounded.MoreHoriz, "更多选项", Modifier.size(22.dp), tint = Color.White)
-            }
-        }
-        if (p > 0.55f) {
-            Column(
-                Modifier.align(Alignment.TopEnd)
-                    .wrapContentSize(Alignment.TopEnd, unbounded = true)
-                    .width(panelWidth)
-                    .graphicsLayer { alpha = ((p - 0.55f) / 0.32f).coerceIn(0f, 1f) }
-                    .padding(vertical = 6.dp),
-            ) {
-                items.forEachIndexed { index, item ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth().height(rowHeight)
-                            .clickable(enabled = expanded && p > 0.85f, role = Role.Button) { onItemClick(index) }
-                            .padding(horizontal = 20.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        item.icon?.invoke(Color.White)
-                        Text(item.label, color = Color.White, fontSize = 15.sp, maxLines = 1)
-                    }
                 }
             }
         }

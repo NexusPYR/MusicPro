@@ -32,6 +32,12 @@ enum class CloudSearchTab(val label: String, val apiType: Int) {
     PLAYLISTS("歌单", 1000),
 }
 
+enum class CommentSortMode(val label: String, val description: String) {
+    HOT("按热度", "按点赞热度排序"),
+    TIME_DESC("时间 ↓", "最新发表在前"),
+    TIME_ASC("时间 ↑", "最早发表在前"),
+}
+
 @Immutable
 data class NeteaseAccount(
     val userId: Long,
@@ -100,6 +106,8 @@ data class NeteaseComment(
     val content: String,
     val timeStr: String,
     val likedCount: Long,
+    val liked: Boolean = false,
+    val timeMs: Long = 0L,
     val ipLocation: String = "",
     val repliedUser: String? = null,
     val repliedContent: String? = null,
@@ -111,6 +119,8 @@ data class NeteaseCommentsPage(
     val hotComments: List<NeteaseComment>,
     val latestComments: List<NeteaseComment>,
     val hasMore: Boolean,
+    val nextCursor: String? = null,
+    val nextReverseOffset: Int? = null,
 )
 
 @Immutable

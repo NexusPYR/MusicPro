@@ -220,8 +220,123 @@ class NeteaseClient(
         return NeteaseLyricsRaw(lrc = lrc, tlyric = tlyric)
     }
 
-    fun fetchSongComments(songId: Long, limit: Int = 25, offset: Int = 0): NeteaseCommentsPage {
+    fun fetchSongComments(
+        songId: Long,
+        sortMode: CommentSortMode = CommentSortMode.HOT,
+        pageNo: Int = 1,
+        limit: Int = 25,
+        cursor: String? = null,
+        knownTotal: Long = 0L,
+        reverseOffset: Int? = null,
+    ): NeteaseCommentsPage {
         val rid = "R_SO_4_$songId"
+        return when (sortMode) {
+            CommentSortMode.HOT -> {
+                val v2 = runCatching { fetchCommentsV2(rid, sortType = 2, pageNo = pageNo, pageSize = limit, cursor = null) }.getOrNull()
+                if (v2 != null && (v2.latestComments.isNotEmpty() || pageNo > 1)) {
+                    v2
+                } else {
+                    val offset = ((pageNo - 1) * limit).coerceAtLeast(0)
+                    val v1 = fetchCommentsV1(rid, limit = limit, offset = offset)
+                    if (pageNo == 1) {
+                        val merged = (v1.hotComments + v1.latestComments)
+                            .distinctBy { if (it.commentId > 0L) it.commentId else it.hashCode().toLong() }
+                            .sortedByDescending { it.likedCount }
+                        v1.copy(hotComments = emptyList(), latestComments = merged)
+                    } else {
+                        v1
+                    }
+                }
+            }
+            CommentSortMode.TIME_DESC -> {
+                val v2 = runCatching {
+                    fetchCommentsV2(rid, sortType = 3, pageNo = pageNo, pageSize = limit, cursor = cursor)
+                }.getOrNull()
+                if (v2 != null && (v2.latestComments.isNotEmpty() || pageNo > 1)) {
+                    v2
+                } else {
+                    val offset = ((pageNo - 1) * limit).coerceAtLeast(0)
+                    fetchCommentsV1(rid, limit = limit, offset = offset).copy(hotComments = emptyList())
+                }
+            }
+            CommentSortMode.TIME_ASC -> {
+                val total = if (knownTotal > 0L) {
+                    knownTotal
+                } else {
+                    fetchCommentsV1(rid, limit = 1, offset = 0).totalCount
+                }
+                if (total <= 0L) {
+                    return NeteaseCommentsPage(totalCount = 0L, hotComments = emptyList(), latestComments = emptyList(), hasMore = false)
+                }
+                val endExclusive = (reverseOffset ?: total.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()).coerceAtLeast(0)
+                if (endExclusive <= 0) {
+                    return NeteaseCommentsPage(totalCount = total, hotComments = emptyList(), latestComments = emptyList(), hasMore = false)
+                }
+                val startOffset = (endExclusive - limit).coerceAtLeast(0)
+                val fetchLimit = (endExclusive - startOffset).coerceIn(1, limit)
+                val tailPage = runCatching {
+                    fetchCommentsV1(rid, limit = fetchLimit, offset = startOffset)
+                }.getOrNull()
+                val tailItems = tailPage?.latestComments.orEmpty()
+                if (tailItems.isNotEmpty()) {
+                    NeteaseCommentsPage(
+                        totalCount = tailPage?.totalCount?.takeIf { it > 0L } ?: total,
+                        hotComments = emptyList(),
+                        latestComments = tailItems.sortedBy { it.timeMs },
+                        hasMore = startOffset > 0,
+                        nextReverseOffset = startOffset,
+                    )
+                } else if (pageNo == 1) {
+                    // Fallback for mega-hit tracks where NetEase caps very deep v1 offset paging
+                    val sample = fetchCommentsV1(rid, limit = 50, offset = 0)
+                    val ascending = (sample.hotComments + sample.latestComments)
+                        .distinctBy { if (it.commentId > 0L) it.commentId else it.hashCode().toLong() }
+                        .sortedBy { it.timeMs }
+                    NeteaseCommentsPage(
+                        totalCount = sample.totalCount.takeIf { it > 0L } ?: total,
+                        hotComments = emptyList(),
+                        latestComments = ascending,
+                        hasMore = false,
+                        nextReverseOffset = 0,
+                    )
+                } else {
+                    NeteaseCommentsPage(totalCount = total, hotComments = emptyList(), latestComments = emptyList(), hasMore = false)
+                }
+            }
+        }
+    }
+
+    private fun fetchCommentsV2(
+        rid: String,
+        sortType: Int,
+        pageNo: Int,
+        pageSize: Int,
+        cursor: String?,
+    ): NeteaseCommentsPage {
+        val payload = JSONObject()
+            .put("threadId", rid)
+            .put("pageNo", pageNo.coerceAtLeast(1))
+            .put("pageSize", pageSize)
+            .put("showInner", true)
+            .put("sortType", sortType)
+        if (sortType == 3 && pageNo > 1 && !cursor.isNullOrBlank()) {
+            payload.put("cursor", cursor)
+        }
+        val json = post("/api/v2/resource/comments", payload, authenticated = true, useEapi = false)
+        val data = json.optJSONObject("data") ?: return NeteaseCommentsPage(0L, emptyList(), emptyList(), false)
+        val list = parseCommentList(data.optJSONArray("comments"))
+        val nextCursor = data.optString("cursor").takeIf { it.isNotBlank() && it != "null" }
+            ?: list.lastOrNull()?.timeMs?.takeIf { it > 0L }?.toString()
+        return NeteaseCommentsPage(
+            totalCount = data.optLong("totalCount", 0L),
+            hotComments = emptyList(),
+            latestComments = list,
+            hasMore = data.optBoolean("hasMore", false),
+            nextCursor = nextCursor,
+        )
+    }
+
+    private fun fetchCommentsV1(rid: String, limit: Int, offset: Int): NeteaseCommentsPage {
         val payload = JSONObject()
             .put("rid", rid)
             .put("limit", limit)
@@ -234,6 +349,51 @@ class NeteaseClient(
             latestComments = parseCommentList(json.optJSONArray("comments")),
             hasMore = json.optBoolean("more", false),
         )
+    }
+
+    fun setCommentLike(songId: Long, commentId: Long, like: Boolean) {
+        val path = if (like) "/api/v1/comment/like" else "/api/v1/comment/unlike"
+        val payload = JSONObject()
+            .put("threadId", "R_SO_4_$songId")
+            .put("commentId", commentId.toString())
+        try {
+            post(path, payload, authenticated = true, useEapi = false)
+        } catch (err: NeteaseApiException) {
+            if (err.code == 301 || err.code == 400 || err.code == 250) throw err
+            post(
+                path,
+                JSONObject()
+                    .put("threadId", "R_SO_4_$songId")
+                    .put("commentId", commentId.toString()),
+                authenticated = true,
+                useEapi = true,
+            )
+        }
+    }
+
+    fun postSongComment(
+        songId: Long,
+        content: String,
+        replyToCommentId: Long? = null,
+    ): NeteaseComment? {
+        val trimmed = content.trim()
+        if (trimmed.isEmpty()) return null
+        val isReply = replyToCommentId != null && replyToCommentId > 0L
+        val path = if (isReply) "/api/resource/comments/reply" else "/api/resource/comments/add"
+        fun buildPayload(): JSONObject = JSONObject()
+            .put("threadId", "R_SO_4_$songId")
+            .put("content", trimmed)
+            .apply {
+                if (isReply) put("commentId", replyToCommentId.toString())
+            }
+
+        val json = try {
+            post(path, buildPayload(), authenticated = true, useEapi = false)
+        } catch (err: NeteaseApiException) {
+            if (err.code == 301 || err.code == 400 || err.code == 250 || err.code == 405) throw err
+            post(path, buildPayload(), authenticated = true, useEapi = true)
+        }
+        return json.optJSONObject("comment")?.let { parseSingleComment(it, SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())) }
     }
 
     fun fetchLikedSongIds(userId: Long): Set<Long> {
@@ -271,30 +431,34 @@ class NeteaseClient(
         return buildList(arr.length()) {
             for (i in 0 until arr.length()) {
                 val obj = arr.optJSONObject(i) ?: continue
-                val cid = obj.optLong("commentId", 0L)
-                val user = obj.optJSONObject("user")
-                val timeMs = obj.optLong("time", 0L)
-                val timeStr = obj.optString("timeStr").takeIf { it.isNotBlank() }
-                    ?: if (timeMs > 0L) formatter.format(Date(timeMs)) else ""
-                val ip = obj.optJSONObject("ipLocation")?.optString("location").orEmpty()
-                val replied = obj.optJSONArray("beReplied")?.optJSONObject(0)
-                val repliedUser = replied?.optJSONObject("user")?.optString("nickname")?.takeIf { it.isNotBlank() }
-                val repliedContent = replied?.optString("content")?.takeIf { it.isNotBlank() && it != "null" }
-                add(
-                    NeteaseComment(
-                        commentId = cid,
-                        userName = user?.optString("nickname")?.takeIf { it.isNotBlank() } ?: "云村乐迷",
-                        avatarUrl = normalizeHttps(user?.optString("avatarUrl").orEmpty()),
-                        content = obj.optString("content").trim(),
-                        timeStr = timeStr,
-                        likedCount = obj.optLong("likedCount", 0L),
-                        ipLocation = ip,
-                        repliedUser = repliedUser,
-                        repliedContent = repliedContent,
-                    ),
-                )
+                add(parseSingleComment(obj, formatter))
             }
         }
+    }
+
+    private fun parseSingleComment(obj: JSONObject, formatter: SimpleDateFormat): NeteaseComment {
+        val cid = obj.optLong("commentId", 0L)
+        val user = obj.optJSONObject("user")
+        val timeMs = obj.optLong("time", 0L)
+        val timeStr = obj.optString("timeStr").takeIf { it.isNotBlank() }
+            ?: if (timeMs > 0L) formatter.format(Date(timeMs)) else "刚刚"
+        val ip = obj.optJSONObject("ipLocation")?.optString("location").orEmpty()
+        val replied = obj.optJSONArray("beReplied")?.optJSONObject(0)
+        val repliedUser = replied?.optJSONObject("user")?.optString("nickname")?.takeIf { it.isNotBlank() }
+        val repliedContent = replied?.optString("content")?.takeIf { it.isNotBlank() && it != "null" }
+        return NeteaseComment(
+            commentId = cid,
+            userName = user?.optString("nickname")?.takeIf { it.isNotBlank() } ?: "云村乐迷",
+            avatarUrl = normalizeHttps(user?.optString("avatarUrl").orEmpty()),
+            content = obj.optString("content").trim(),
+            timeStr = timeStr,
+            likedCount = obj.optLong("likedCount", 0L),
+            liked = obj.optBoolean("liked", false),
+            timeMs = timeMs,
+            ipLocation = ip,
+            repliedUser = repliedUser,
+            repliedContent = repliedContent,
+        )
     }
 
     private fun extractStream(resp: JSONObject?, requestedLevel: String): NeteaseStreamInfo? {

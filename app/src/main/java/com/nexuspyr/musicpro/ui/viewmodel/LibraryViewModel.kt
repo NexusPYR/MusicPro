@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.nexuspyr.musicpro.cloud.CloudSearchTab
+import com.nexuspyr.musicpro.cloud.CommentSortMode
 import com.nexuspyr.musicpro.cloud.HotSearchWord
 import com.nexuspyr.musicpro.cloud.NeteaseAccount
 import com.nexuspyr.musicpro.cloud.NeteaseAudioQuality
@@ -82,11 +83,18 @@ data class CommentsUiState(
     val songId: Long? = null,
     val songTitle: String = "",
     val totalCount: Long = 0L,
+    val sortMode: CommentSortMode = CommentSortMode.HOT,
     val hotComments: List<NeteaseComment> = emptyList(),
     val latestComments: List<NeteaseComment> = emptyList(),
     val isLoading: Boolean = false,
     val isLoadingMore: Boolean = false,
     val hasMore: Boolean = false,
+    val pageNo: Int = 1,
+    val nextCursor: String? = null,
+    val nextReverseOffset: Int? = null,
+    val isSubmitting: Boolean = false,
+    val likingCommentIds: Set<Long> = emptySet(),
+    val replyTarget: NeteaseComment? = null,
 )
 
 private data class FilterControls(
@@ -701,11 +709,13 @@ class LibraryViewModel(
         val playback = uiState.value.playback
         val title = playback.currentTitle
         val directCloudId = playback.currentCloudSongId
+        val activeSort = _commentsState.value.sortMode
 
         viewModelScope.launch {
             _commentsState.value = CommentsUiState(
                 songId = directCloudId,
                 songTitle = title,
+                sortMode = activeSort,
                 isLoading = true,
             )
             val resolvedId = directCloudId ?: matchNeteaseSongId(
@@ -718,16 +728,27 @@ class LibraryViewModel(
                 _messages.tryEmit("未在网易云匹配到该曲目的评论")
                 return@launch
             }
-            runCatching { neteaseRepository.loadSongComments(resolvedId, limit = 25, offset = 0) }
+            runCatching {
+                neteaseRepository.loadSongComments(
+                    songId = resolvedId,
+                    sortMode = activeSort,
+                    pageNo = 1,
+                    limit = 25,
+                )
+            }
                 .onSuccess { page ->
                     _commentsState.value = CommentsUiState(
                         songId = resolvedId,
                         songTitle = title,
                         totalCount = page.totalCount,
+                        sortMode = activeSort,
                         hotComments = page.hotComments,
                         latestComments = page.latestComments,
                         isLoading = false,
                         hasMore = page.hasMore,
+                        pageNo = 1,
+                        nextCursor = page.nextCursor,
+                        nextReverseOffset = page.nextReverseOffset,
                     )
                 }
                 .onFailure { err ->
@@ -737,25 +758,226 @@ class LibraryViewModel(
         }
     }
 
+    fun setCommentSortMode(mode: CommentSortMode) {
+        val st = _commentsState.value
+        if (st.sortMode == mode) return
+        val sid = st.songId
+        if (sid == null) {
+            _commentsState.update { it.copy(sortMode = mode) }
+            return
+        }
+        val knownTotal = st.totalCount
+        viewModelScope.launch {
+            _commentsState.update {
+                it.copy(
+                    sortMode = mode,
+                    hotComments = emptyList(),
+                    latestComments = emptyList(),
+                    isLoading = true,
+                    isLoadingMore = false,
+                    hasMore = false,
+                    pageNo = 1,
+                    nextCursor = null,
+                    nextReverseOffset = null,
+                )
+            }
+            runCatching {
+                neteaseRepository.loadSongComments(
+                    songId = sid,
+                    sortMode = mode,
+                    pageNo = 1,
+                    limit = 25,
+                    knownTotal = knownTotal,
+                )
+            }
+                .onSuccess { page ->
+                    if (_commentsState.value.sortMode != mode || _commentsState.value.songId != sid) return@onSuccess
+                    _commentsState.update { cur ->
+                        cur.copy(
+                            totalCount = page.totalCount.takeIf { it > 0L } ?: cur.totalCount,
+                            hotComments = page.hotComments,
+                            latestComments = page.latestComments,
+                            isLoading = false,
+                            hasMore = page.hasMore,
+                            pageNo = 1,
+                            nextCursor = page.nextCursor,
+                            nextReverseOffset = page.nextReverseOffset,
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    if (_commentsState.value.sortMode != mode) return@onFailure
+                    _commentsState.update { it.copy(isLoading = false) }
+                    _messages.tryEmit("切换排序失败：${err.localizedMessage ?: "网络异常"}")
+                }
+        }
+    }
+
     fun loadMoreComments() {
         val st = _commentsState.value
         val sid = st.songId ?: return
         if (st.isLoading || st.isLoadingMore || !st.hasMore) return
-        val nextOffset = st.latestComments.size
+        val targetMode = st.sortMode
+        val nextPage = st.pageNo + 1
         viewModelScope.launch {
             _commentsState.update { it.copy(isLoadingMore = true) }
-            runCatching { neteaseRepository.loadSongComments(sid, limit = 25, offset = nextOffset) }
+            runCatching {
+                neteaseRepository.loadSongComments(
+                    songId = sid,
+                    sortMode = targetMode,
+                    pageNo = nextPage,
+                    limit = 25,
+                    cursor = st.nextCursor,
+                    knownTotal = st.totalCount,
+                    reverseOffset = st.nextReverseOffset,
+                )
+            }
                 .onSuccess { page ->
                     _commentsState.update { cur ->
+                        if (cur.sortMode != targetMode || cur.songId != sid) return@update cur
+                        val existingIds = cur.latestComments.mapTo(HashSet()) { it.commentId }
+                        val fresh = page.latestComments.filter { it.commentId <= 0L || it.commentId !in existingIds }
                         cur.copy(
-                            latestComments = cur.latestComments + page.latestComments,
-                            hasMore = page.hasMore,
+                            latestComments = cur.latestComments + fresh,
+                            hasMore = page.hasMore && fresh.isNotEmpty(),
                             isLoadingMore = false,
+                            pageNo = nextPage,
+                            nextCursor = page.nextCursor,
+                            nextReverseOffset = page.nextReverseOffset,
                         )
                     }
                 }
                 .onFailure {
                     _commentsState.update { it.copy(isLoadingMore = false) }
+                }
+        }
+    }
+
+    fun selectReplyTarget(comment: NeteaseComment?) {
+        _commentsState.update { it.copy(replyTarget = comment) }
+    }
+
+    fun toggleCommentLike(comment: NeteaseComment) {
+        val st = _commentsState.value
+        val sid = st.songId ?: return
+        if (comment.commentId <= 0L) return
+        if (!neteaseRepository.hasSavedSession() || _cloudState.value.account == null) {
+            _messages.tryEmit("请先登录网易云音乐账号后再点赞")
+            return
+        }
+        if (comment.commentId in st.likingCommentIds) return
+
+        val targetLike = !comment.liked
+        val delta = if (targetLike) 1L else -1L
+
+        fun applyToggle(list: List<NeteaseComment>, liked: Boolean, diff: Long): List<NeteaseComment> =
+            list.map { item ->
+                if (item.commentId == comment.commentId) {
+                    item.copy(
+                        liked = liked,
+                        likedCount = (item.likedCount + diff).coerceAtLeast(0L),
+                    )
+                } else {
+                    item
+                }
+            }
+
+        _commentsState.update { cur ->
+            cur.copy(
+                hotComments = applyToggle(cur.hotComments, targetLike, delta),
+                latestComments = applyToggle(cur.latestComments, targetLike, delta),
+                likingCommentIds = cur.likingCommentIds + comment.commentId,
+            )
+        }
+
+        viewModelScope.launch {
+            runCatching { neteaseRepository.setCommentLike(sid, comment.commentId, targetLike) }
+                .onSuccess {
+                    _commentsState.update { cur ->
+                        cur.copy(likingCommentIds = cur.likingCommentIds - comment.commentId)
+                    }
+                }
+                .onFailure { err ->
+                    _commentsState.update { cur ->
+                        cur.copy(
+                            hotComments = applyToggle(cur.hotComments, !targetLike, -delta),
+                            latestComments = applyToggle(cur.latestComments, !targetLike, -delta),
+                            likingCommentIds = cur.likingCommentIds - comment.commentId,
+                        )
+                    }
+                    val reason = if (err is com.nexuspyr.musicpro.cloud.NeteaseApiException && err.code == 301) {
+                        "请先登录网易云音乐账号"
+                    } else {
+                        err.localizedMessage ?: "网络异常"
+                    }
+                    _messages.tryEmit("点赞失败：$reason")
+                }
+        }
+    }
+
+    fun submitComment(rawText: String, onSuccess: () -> Unit = {}) {
+        val content = rawText.trim()
+        if (content.isEmpty()) return
+        val st = _commentsState.value
+        if (st.isSubmitting) return
+        val sid = st.songId
+        if (sid == null) {
+            _messages.tryEmit("未匹配到网易云歌曲，暂无法评论")
+            return
+        }
+        val account = _cloudState.value.account
+        if (!neteaseRepository.hasSavedSession() || account == null) {
+            _messages.tryEmit("请先登录网易云音乐账号后再发表评论")
+            return
+        }
+        val replyTarget = st.replyTarget
+
+        viewModelScope.launch {
+            _commentsState.update { it.copy(isSubmitting = true) }
+            runCatching {
+                neteaseRepository.postSongComment(
+                    songId = sid,
+                    content = content,
+                    replyToCommentId = replyTarget?.commentId,
+                )
+            }
+                .onSuccess { serverComment ->
+                    val newComment = (serverComment ?: NeteaseComment(
+                        commentId = System.currentTimeMillis(),
+                        userName = account.nickname,
+                        avatarUrl = account.avatarUrl,
+                        content = content,
+                        timeStr = "刚刚",
+                        likedCount = 0L,
+                        liked = false,
+                    )).let { c ->
+                        c.copy(
+                            userName = c.userName.takeUnless { it == "云村乐迷" } ?: account.nickname,
+                            avatarUrl = c.avatarUrl.ifBlank { account.avatarUrl },
+                            timeStr = c.timeStr.ifBlank { "刚刚" },
+                            repliedUser = c.repliedUser ?: replyTarget?.userName,
+                            repliedContent = c.repliedContent ?: replyTarget?.content,
+                        )
+                    }
+                    _commentsState.update { cur ->
+                        cur.copy(
+                            totalCount = cur.totalCount + 1L,
+                            latestComments = listOf(newComment) + cur.latestComments,
+                            isSubmitting = false,
+                            replyTarget = null,
+                        )
+                    }
+                    _messages.tryEmit(if (replyTarget != null) "回复已发布" else "评论已发布")
+                    onSuccess()
+                }
+                .onFailure { err ->
+                    _commentsState.update { it.copy(isSubmitting = false) }
+                    val reason = if (err is com.nexuspyr.musicpro.cloud.NeteaseApiException && err.code == 301) {
+                        "请先登录网易云音乐账号"
+                    } else {
+                        err.localizedMessage ?: "网络异常"
+                    }
+                    _messages.tryEmit("发布失败：$reason")
                 }
         }
     }

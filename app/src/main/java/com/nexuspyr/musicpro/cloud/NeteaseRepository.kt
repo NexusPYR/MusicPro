@@ -93,10 +93,38 @@ class NeteaseRepository(
         LyricsParser.parse(raw.lrc, raw.tlyric)
     }
 
-    suspend fun loadSongComments(songId: Long, limit: Int = 25, offset: Int = 0): NeteaseCommentsPage =
+    suspend fun loadSongComments(
+        songId: Long,
+        sortMode: CommentSortMode = CommentSortMode.HOT,
+        pageNo: Int = 1,
+        limit: Int = 25,
+        cursor: String? = null,
+        knownTotal: Long = 0L,
+        reverseOffset: Int? = null,
+    ): NeteaseCommentsPage =
         withContext(Dispatchers.IO) {
-            client.fetchSongComments(songId, limit = limit, offset = offset)
+            client.fetchSongComments(
+                songId = songId,
+                sortMode = sortMode,
+                pageNo = pageNo,
+                limit = limit,
+                cursor = cursor,
+                knownTotal = knownTotal,
+                reverseOffset = reverseOffset,
+            )
         }
+
+    suspend fun setCommentLike(songId: Long, commentId: Long, like: Boolean) = withContext(Dispatchers.IO) {
+        client.setCommentLike(songId, commentId, like)
+    }
+
+    suspend fun postSongComment(
+        songId: Long,
+        content: String,
+        replyToCommentId: Long? = null,
+    ): NeteaseComment? = withContext(Dispatchers.IO) {
+        client.postSongComment(songId, content, replyToCommentId)
+    }
 
     suspend fun loadLikedSongIds(userId: Long): Set<Long> = withContext(Dispatchers.IO) {
         client.fetchLikedSongIds(userId)

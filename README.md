@@ -1,4 +1,4 @@
-# 🎵 Music Pro v2.3.1 — 液态玻璃离线无损 & 网易云直连音乐播放器
+# 🎵 Music Pro v2.4.0 — 液态玻璃离线无损 & 网易云直连音乐播放器
 
 ![Android](https://img.shields.io/badge/Android-10%2B%20(API%2029%2B)-3DDC84?style=flat-square&logo=android&logoColor=white)
 ![Kotlin](https://img.shields.io/badge/Kotlin-2.3.0-7F52FF?style=flat-square&logo=kotlin&logoColor=white)
@@ -36,16 +36,16 @@
 └──────────────────────────────────────┴──────────────────────────────────────┘
 ```
 
-### 从 v1.0 到 v2.3 的核心工程演进
+### 从 v1.0 到 v2.4 的核心工程演进
 
-| 维度 | v1.0（初始版本） | v2.3（当前版本） |
+| 维度 | v1.0（初始版本） | v2.4（当前版本） |
 | --- | --- | --- |
-| **UI 与动效** | XML View + 1150 行单 Activity | **Jetpack Compose + 标准 MVVM**，全局统一 **Kyant `drawBackdrop` 实时光学液态玻璃**（独立调节 `0dp–24dp` 背景模糊与折射强度）+ **Mochi Compose** 弹簧阻尼、逐笔图标绘制与按钮长出菜单 |
-| **播放界面** | 固定布局播放器 | **类 Apple Music 液态玻璃播放页**：从底栏胶囊纯 GPU 展开、专辑封面流光弥散背景、点击封面 GPU 平滑缩至左上角切大字号歌词、系统音量滑块与 2 步歌词跳转确认 |
-| **高刷性能** | 裸 `Thread` 导致列表卡顿 | **隔离高频进度流** + **`loadThumbnail` & 20MB `ImageBitmap` LRU 封面缓存** + **纯 `graphicsLayer` 零重组卡片展开** + **消除冗余离屏拷贝**，实机（OnePlus Ace 5 Pro）120Hz 滚动掉帧率低至 **0.17%** |
+| **UI 与动效** | XML View + 1150 行单 Activity | **Jetpack Compose + 标准 MVVM**，全局统一 **Kyant `drawBackdrop` 实时光学液态玻璃**（独立调节 `0dp–24dp` 背景模糊与折射强度、光学水滴玻璃播放键）+ **Mochi Compose** 液态融球菜单、逐笔图标绘制与 **Android 全面屏预测性返回手势（`PredictiveBackHandler`）** |
+| **播放界面** | 固定布局播放器 | **类 Apple Music 液态玻璃播放页**：从底栏胶囊纯 GPU 展开、专辑封面流光弥散背景、点击封面 GPU 平滑缩至左上角切大字号歌词、系统音量滑块、2 步歌词跳转确认与完整 Mochi 融球 `···` 菜单 |
+| **高刷与监控** | 裸 `Thread` 导致列表卡顿 | **隔离高频进度流** + **`loadThumbnail` & 20MB `ImageBitmap` LRU 封面缓存** + **纯 `graphicsLayer` 零重组卡片展开** + **设置三级「性能调度」页**（实时 `Choreographer` FPS/帧耗时柱图、GPU 玻璃通道状态与内存/线程监控） |
 | **曲库持久化** | `SharedPreferences` 拼接 JSON | **Room 2.7 + 纯函数 `MusicSyncDiff` 增量同步**（冷启动秒读，重扫保留收藏与播放统计） |
-| **云端与歌词** | 仅支持本地文件 | **网易云官方 WebView 直连** + **Keystore AES-256-GCM 加密会话**，支持每日推荐、推荐歌单、热搜与全库搜索、8 档官方音质、热评/分页评论、本地曲目自动匹配云端双语歌词与**可定制状态栏悬浮歌词** |
-| **包体与测试** | 21.9 MB，无单测 | **13 项 JUnit 核心单测 100% 通过**，开启 R8 混淆与资源压缩后 Release 包仅 **6.92 MB（瘦身 68%）** |
+| **云端与歌词** | 仅支持本地文件 | **网易云官方 WebView 直连** + **Keystore AES-256-GCM 加密会话**，支持每日推荐、两行等高推荐歌单、热搜与全库搜索、8 档官方音质、**评论点赞/发表/回复与热度/时间正逆向三档排序**、双语同步歌词与**可定制状态栏悬浮歌词** |
+| **包体与测试** | 21.9 MB，无单测 | **13 项 JUnit 核心单测 100% 通过**，开启 R8 混淆与资源压缩后 Release 包约 **6.97 MB（瘦身 68%）** |
 
 ---
 
@@ -53,8 +53,9 @@
 
 - **全局可调光学液态玻璃（Crystal Liquid Glass）**：
   - 基于单层 `LayerBackdrop` + `drawBackdrop(vibrancy + blur + lens + Highlight)`，在偏好设置中提供**「液态玻璃折射强度（0%–100%）」**与**「背景板模糊强度（0 dp–24 dp）」**双独立滑块，支持一键拉至 `0 dp` 零模糊纯净水晶玻璃或切换 `省电` 档关闭实时着色器；
-  - 全局统一顶栏、本地/云端分段胶囊、底部迷你播放条、播放队列、设置/音质/评论/悬浮歌词弹窗与提示胶囊，配合 `ThemeRevealHost` 离屏 `DstOut` 圆形波纹深浅色切换；
-  - 集成 `mochi-compose` 弹簧物理（`MochiSprings`）、本地/云端切换 0.5× 逐笔图标擦画（`MochiDrawIcon`）、按钮长出菜单（`MochiIconDropdown`）与云端歌单纯 GPU 卡片展开成页面。
+  - 全局统一顶栏、本地/云端分段胶囊、底部迷你播放条（配备凸面光学水滴玻璃播放/暂停键 `GlassDropletButton`）、播放队列、设置/音质/评论/悬浮歌词/性能调度弹窗与提示胶囊，配合 `ThemeRevealHost` 离屏 `DstOut` 圆形波纹深浅色切换；
+  - 集成 `mochi-compose` 弹簧物理（`MochiSprings`）、本地/云端切换 0.5× 逐笔图标擦画（`MochiDrawIcon`）、按钮融球长出菜单（`MochiIconDropdown`）、云端歌单纯 GPU 卡片展开及 **Android 全面屏预测性返回手势（`PredictiveBackHandler`）**；
+  - 内置设置三级菜单**「性能调度」**（`PerformanceSchedulerSheet`），实时采样 `Choreographer` FPS/帧时间柱图、监控液态玻璃着色器/模糊 Pass 与 JVM/Native/系统内存及线程调度，并支持一键切换渲染调度预设。
 - **类 Apple Music 播放与同步歌词体验**：
   - 点击底栏胶囊以纯 GPU `graphicsLayer` 弹性展开成全屏播放页（支持下拉跟手缩回）；
   - 点击居中专辑大封面平滑缩飞至左上角缩略图位置，无缝切入左对齐大字号同步歌词（支持 `freeTrialInfo` 试听偏移对齐、LRC `[offset]` 校准、`±0.5s` 手动微调及防误触 2 步确认跳转）；
@@ -64,7 +65,7 @@
   - **暂停即静止**：暂停瞬间立刻冻结歌词滚动，连续暂停超过 5 秒自动平滑淡出隐藏，恢复播放自动重现。
 - **网易云音乐官方直连（零自建后端）**：
   - 内置 `NeteaseLoginActivity`（WebView）直连登录，凭证经 **Android Keystore AES-256-GCM** 加密存储；
-  - 涵盖每日推荐 30 首、发现推荐歌单、个人全部歌单、热搜与单曲/歌单联网搜索、精彩/最新评论分页、红心同步与 8 档官方音质（标准 / 较高 / 极高 / 无损 / Hi-Res / 高清臻音 / 沉浸环绕声 / 超清母带）。
+  - 涵盖每日推荐 30 首、两行等高发现推荐歌单、个人全部歌单、热搜与单曲/歌单联网搜索、**评论点赞/取消点赞、发表/回复评论及「按热度 / 时间 ↓ 最新 / 时间 ↑ 最早」三档排序**、红心同步与 8 档官方音质（标准 / 较高 / 极高 / 无损 / Hi-Res / 高清臻音 / 沉浸环绕声 / 超清母带）。
 
 ---
 
@@ -88,11 +89,11 @@ app/src/main/java/com/nexuspyr/musicpro/
 ├── player/PlaybackController.kt    # 双状态流封装（低频 PlaybackUiState + 120ms 高频 PlaybackProgress）
 ├── ui/
 │   ├── theme/                      # MusicProTheme (玻璃强度/模糊度联动) + ThemeRevealHost (圆形波纹切主题)
-│   ├── glass/AgslBackdrop.kt       # Kyant drawBackdrop 光学水晶玻璃容器 + liquidGlassCard + AGSL 背景
+│   ├── glass/AgslBackdrop.kt       # Kyant drawBackdrop 光学水晶玻璃容器、水滴玻璃按钮 + liquidGlassCard + AGSL 背景
 │   ├── lyrics/FloatingLyricsOverlayManager.kt # 状态栏悬浮歌词控制器（暂停即停 + 5s 自动淡出）
 │   ├── components/CoverArt.kt      # 首帧同步命中缓存的本地/远程封面组件
 │   ├── viewmodel/LibraryViewModel.kt
-│   └── screen/                     # LibraryScreen, CloudScreen, PlayerScreen, NeteaseLoginActivity, SheetsAndDialogs
+│   └── screen/                     # LibraryScreen, CloudScreen, PlayerScreen, NeteaseLoginActivity, SheetsAndDialogs, PerformanceSchedulerSheet
 └── util/
     ├── FormatUtils.kt              # 时长/体积格式化与录音过滤规则
     └── LyricsParser.kt             # LRC 多时间戳/[offset]/双语译文解析与二分查找
